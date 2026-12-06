@@ -1,0 +1,108 @@
+#include "disc.h"
+#include <string.h>
+#include <yaul.h>
+
+static uint32_t sector[2048 / sizeof(uint32_t)];
+
+static uint32_t little32(const uint8_t *p)
+{
+    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+enum { MAX_FILES = 512 };
+static struct {
+    char name[13];
+    disc_file_t file;
+} entries[MAX_FILES];
+static unsigned entry_count;
+
+/* The boot ROM authenticates the first disc. After a tray change the drive
+ * must authenticate the newly inserted medium before sectors enter a filter. */
+static bool disc_ready(void)
+{
+    uint16_t media = 0;
+    if (cd_block_cmd_auth_check(&media) == 1 && (media == 2 || media == 4))
+        return true;
+    if (cd_block_cmd_disk_auth() != 0)
+        return false;
+    for (unsigned fields = 0; fields < 300; ++fields) {
+        vdp2_tvmd_vblank_in_next_wait(1);
+        if (cd_block_cmd_auth_check(&media) == 1 && (media == 2 || media == 4))
+            return true;
+    }
+    return false;
+}
+
+bool disc_mount(void)
+{
+    uint8_t *block = (uint8_t *)sector;
+    if (cd_block_init() || !disc_ready() || cd_block_sectors_read(166, block, sizeof sector) ||
+        block[0] != 1 || memcmp(block + 1, "CD001", 5))
+        return false;
+    uint32_t root = 150 + little32(block + 158);
+    uint32_t remaining = little32(block + 166);
+    entry_count = 0;
+    while (remaining) {
+        if (cd_block_sectors_read(root++, block, sizeof sector))
+            return false;
+        unsigned limit = remaining < sizeof sector ? remaining : sizeof sector;
+        for (unsigned i = 0; i < limit && block[i]; i += block[i]) {
+            const uint8_t *rec = block + i;
+            if (rec[0] < 34 || rec[0] > limit - i || rec[32] > rec[0] - 33)
+                return false;
+            if (rec[25] & 2)
+                continue;
+            unsigned len = rec[32];
+            if (len > 2 && !memcmp(rec + 33 + len - 2, ";1", 2))
+                len -= 2;
+            if (!len || len > 12 || entry_count == MAX_FILES)
+                return false;
+            memcpy(entries[entry_count].name, rec + 33, len);
+            entries[entry_count].name[len] = 0;
+            entries[entry_count].file = (disc_file_t){150 + little32(rec + 2), little32(rec + 10)};
+            ++entry_count;
+        }
+        remaining -= limit;
+    }
+    return true;
+}
+
+const disc_file_t *disc_find(const char *name)
+{
+    for (unsigned i = 0; i < entry_count; ++i)
+        if (!strcmp(name, entries[i].name))
+            return &entries[i].file;
+    return NULL;
+}
+
+bool disc_seek(const disc_file_t *file, unsigned sector_offset)
+{
+    unsigned sectors = (file->bytes + 2047) / 2048;
+    return sector_offset < sectors && !cd_block_cmd_selector_reset(0, 0) &&
+           !cd_block_cmd_cd_dev_connection_set(0) &&
+           !cd_block_cmd_disk_play(0, file->fad + sector_offset, sectors - sector_offset);
+}
+
+bool disc_open(const char *name, uint32_t *bytes)
+{
+    if (!disc_mount())
+        return false;
+    const disc_file_t *file = disc_find(name);
+    if (!file)
+        return false;
+    *bytes = file->bytes;
+    return disc_seek(file, 0);
+}
+
+int disc_read_ready(uint8_t *buffer, unsigned sectors)
+{
+    if (cd_block_cmd_sector_number_get(0) < (int)sectors)
+        return 0;
+    return cd_block_transfer_data(0, 0, buffer, sectors * 2048) ? -1 : 1;
+}
+
+void disc_close(void)
+{
+    cd_block_cmd_disk_seek(0xffffff);
+    cd_block_cmd_selector_reset(0, 0);
+}

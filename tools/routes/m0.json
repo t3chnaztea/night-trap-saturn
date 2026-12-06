@@ -1,0 +1,33 @@
+{
+  "discs": [
+    {
+      "track_sha256": "8021d25083ed8e4f14a996737506fa549905beab1ffabcfcdf91a5bfa339155a",
+      "files": 190,
+      "bytes": 536545988,
+      "analysis_sha256": "6600895e5bb69aad7ba58fc8cc0b9ef6ec9456c5db97a752fbee362f8ff02ebe"
+    },
+    {
+      "track_sha256": "567d4608cd16034ed78b9fe4014d8e2ddb69f934bdb90810acb8332c9f2e1e77",
+      "files": 174,
+      "bytes": 447918788,
+      "analysis_sha256": "8b612746474324e001acdeb3f99af0057a9c36dbac75a15a9b62ffb94debabbf"
+    }
+  ],
+  "scat": [
+    {
+      "path": "disc1/DPWORLDD.SGA",
+      "frames": 77,
+      "stream_sha256": "686efff10be9b2676a750c099acd32e004999dc868ee7059a083bb7488c47217"
+    },
+    {
+      "path": "disc1/08471610.SGA",
+      "frames": 250,
+      "stream_sha256": "8ee8957bbbe43f5528c4c918cdd22c349fae43e678a0270609af64d58a5828ad"
+    },
+    {
+      "path": "disc2/24542894.SGA",
+      "frames": 116,
+      "stream_sha256": "73efa288612a23a4695d8eb81181c19807324777c2aa7aeed36e7aedc1f04b67"
+    }
+  ]
+}

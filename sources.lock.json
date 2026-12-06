@@ -1,0 +1,20 @@
+{
+  "libyaul": {
+    "url": "https://github.com/yaul-org/libyaul.git",
+    "commit": "6012f79f237773378c8014e70d8998ad95a38d98"
+  },
+  "beetle-saturn": {
+    "url": "https://github.com/libretro/beetle-saturn-libretro.git",
+    "commit": "1382b85dcad2e98ef9a67426a775ba548eaf0c68"
+  },
+  "archives": [
+    {
+      "file": "binutils-2.44.tar.xz",
+      "sha256": "ce2017e059d63e67ddb9240e9d4ec49c2893605035cd60e92ad53177f4377237"
+    },
+    {
+      "file": "gcc-13.4.0.tar.xz",
+      "sha256": "9c4ce6dbb040568fdc545588ac03c5cbc95a8dbf0c7aa490170843afb59ca8f5"
+    }
+  ]
+}

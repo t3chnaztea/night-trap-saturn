@@ -1,0 +1,3 @@
+# Night Trap for Sega Saturn
+[HB-NTRAP  V0.006]
+multi_disc = "Disc "

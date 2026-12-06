@@ -1,0 +1,3 @@
+:root{color-scheme:dark;font:1.15rem/1.5 "Barlow",system-ui,sans-serif;color:#f2f0e8;background:#121719}
+main{max-width:39rem;margin:8vh auto;padding:1.2rem}h1{font-size:clamp(2rem,6vw,3.5rem);line-height:1.08;letter-spacing:-.035em}form,label{display:grid;gap:.45rem}
+form{gap:1.2rem;margin:2rem 0}input{padding:.7rem;border:1px solid #707976;border-radius:.3rem}button{justify-self:start;border:0;border-radius:.3rem;background:#bce4cf;color:#15251d;padding:.7rem 1.2rem;font:inherit;font-weight:650;cursor:pointer}button:disabled{opacity:.55}a{color:#bce4cf;margin-right:1rem}

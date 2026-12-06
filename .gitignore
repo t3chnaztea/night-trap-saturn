@@ -1,0 +1,17 @@
+/assets/private/
+/.toolchain/
+/.deps/
+/build/
+/dist/
+/cd/
+/.worktrees/
+__pycache__/
+.DS_Store
+._*
+*.bin
+*.iso
+*.cue
+*.ppm
+*.sga
+
+/tools/export-public.private.json
