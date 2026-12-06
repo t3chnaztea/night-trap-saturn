@@ -4,6 +4,10 @@
 
 # Night Trap for Sega Saturn
 
+![Prerelease: v0.1.0-rc1](https://img.shields.io/badge/prerelease-v0.1.0--rc1-orange)
+![Beetle Saturn: 95/95 Augers](https://img.shields.io/badge/Beetle%20Saturn-95%2F95%20Augers-2ea44f)
+![Saturn console test: pending](https://img.shields.io/badge/Saturn%20console%20test-pending-lightgrey)
+
 Night Trap was my favorite game as a kid. So when a Redditor who'd seen my other Saturn ports asked if I could port it, I was delighted. Happy to.
 
 Why Saturn? The 32X edition needs a Genesis, a Sega CD and a 32X, all working. I don't own a working 32X. I do own a working Saturn. A Saturn and a SAROO also cost a lot less than that three-console stack.
