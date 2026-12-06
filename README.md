@@ -1,39 +1,74 @@
+<p align="center">
+  <img src="docs/media/night-trap-banner.svg" width="100%" alt="Night Trap for Sega Saturn. Eight camera switches and a red trap meter.">
+</p>
+
 # Night Trap for Sega Saturn
 
-I ported Night Trap to the Sega Saturn. You can build both Saturn discs from your own US Sega CD 32X RE-1 discs.
+Switch cameras in *Night Trap* and the other seven rooms keep going. Leave the entryway halfway through a conversation, check the driveway, then come back. You should hear what they're saying **now**. That was the part I wanted to get right on Saturn.
 
-> You'll need both discs of **Night Trap (USA) (Sega CD 32X) (RE-1)**. The patcher includes the player and a disc layout. Your discs supply the game data. The [25th Anniversary Edition](https://store.steampowered.com/app/643620/) is available separately.
+I wrote a native Saturn player for the US Sega CD 32X edition. Your discs supply the original footage and voices. The Saturn runs the cameras, access codes and traps.
 
-## Build the discs
+[**Build both Saturn discs in your browser**](https://t3chnaztea.github.io/night-trap-saturn/) · [Download the RC1 patcher ZIP](https://github.com/t3chnaztea/night-trap-saturn/releases/download/v0.1.0-rc1/night-trap-saturn-patcher.zip)
 
-Put each disc's CUE and BIN files in its own folder. Open the [browser patcher](https://t3chnaztea.github.io/night-trap-saturn/) and select both folders. The patcher checks the SHA-256 of both input tracks before it builds anything.
+> **RC1 has passed in Beetle Saturn.** My scripted run caught all 95 Augers and reached the good ending. I still need to test this build on my Japanese Saturn with SAROO.
 
-To use the command line, run this from the patcher folder with Python 3.12 or later.
+## Inside the Martin house
+
+At 5:40 in my test run, I heard the new access code in the entryway. Fourteen seconds later I caught an Auger in the living room. Both scenes run on the same clock. When you switch rooms, the player looks up the scene that's underway and seeks to the right frame on the disc. The Saturn's SH-2 decodes the picture. Its sound chip plays the dialogue.
+
+| Saturn pad | What it does |
+| --- | --- |
+| D-pad | Switch cameras |
+| A | Open or close the original floor plan |
+| B | Fire the trap when the meter turns red |
+| C | Cycle through access codes to select the color you heard |
+| Start | Skip the briefing, pause or resume |
+
+## Build your copy
+
+You'll need both discs of **Night Trap (USA) (Sega CD 32X) (RE-1)**. Put each disc's CUE sheet and BIN tracks in its own folder. The patcher checks both data tracks before it starts. Game footage and audio come from your copies. The [25th Anniversary Edition](https://store.steampowered.com/app/643620/) is available separately.
+
+1. Open the [browser patcher](https://t3chnaztea.github.io/night-trap-saturn/). Select the Disc 1 and Disc 2 folders.
+2. Click **Build Saturn discs**. Your files stay in your browser.
+3. Download each BIN and CUE pair into its own folder. Both pairs use the names `night-trap.bin` and `night-trap.cue`.
+
+<details>
+<summary>Command line or offline browser</summary>
+
+Unzip the [RC1 patcher](https://github.com/t3chnaztea/night-trap-saturn/releases/tag/v0.1.0-rc1). From the extracted folder, run this with Python 3.12 or later. Replace the two CUE paths with yours.
 
 ```sh
 python3 tools/patcher.py "/path/to/disc1/game.cue" "/path/to/disc2/game.cue" output
 ```
 
-You'll get `Disc 1/night-trap.bin` and `Disc 2/night-trap.bin`, each with its own CUE. Keep each pair together.
+You'll find the pairs under `output/Disc 1/` and `output/Disc 2/`. The Python and browser patchers check both finished images against the tested build.
 
-You can also run the browser patcher offline. From the patcher folder, run `python3 -m http.server --bind 127.0.0.1 --directory docs`. Open `http://localhost:8000`. Your disc files stay on your computer.
+To use the browser patcher offline, run `python3 -m http.server --bind 127.0.0.1 --directory docs` from the extracted folder. Open `http://localhost:8000`.
 
-## Play
+</details>
 
-Press Start to begin. Use the D-pad to change cameras. A opens the map. C cycles through the access codes. B triggers a trap. Listen for the new code. Select it before you press B when the meter turns red. Start pauses and resumes the game.
+## Put it on SAROO
 
-On SAROO, put the two image folders next to each other under `SAROO/ISO/`. Use matching folder names that end in `Disc 1` and `Disc 2`, such as `Night Trap Disc 1` and `Night Trap Disc 2`. Append the [Night Trap entry](docs/saroocfg.txt) to your existing `SAROO/saroocfg.txt`.
+Copy the pairs to the card like this. Append the [Night Trap entry](docs/saroocfg.txt) to your existing `SAROO/saroocfg.txt`.
 
-At 13:26, the player saves a checkpoint in the Saturn's internal backup memory. At the swap prompt on SAROO, eject the SD card. Wait two seconds, reinsert it and press Start. To continue after a power cycle, boot disc 2 and press Start to load the checkpoint.
+```text
+SAROO/ISO/
+├── Night Trap Disc 1/
+│   ├── night-trap.bin
+│   └── night-trap.cue
+└── Night Trap Disc 2/
+    ├── night-trap.bin
+    └── night-trap.cue
+```
 
-## Testing
+Boot disc 1. At 13:26, the game writes a checkpoint to the Saturn's internal backup memory. For my SAROO test, I'll eject the SD card at the disc prompt, wait two seconds, reinsert it and press Start. You can also boot disc 2 and press Start to load the checkpoint.
 
-My 83-move test caught all 95 Augers in Beetle Saturn. It reached the good ending and credits. A cold boot from disc 2 loaded the save from 13:26. I used [Christopher Hopkins's guide](https://gamefaqs.gamespot.com/segacd/920185-night-trap/faqs/53217) to check the route.
+## How I checked it
 
-I rebuilt both images from a clean checkout. The Python patcher and Chrome produced the same BIN and CUE files.
+I checked my route against [Christopher Hopkins's Night Trap guide](https://gamefaqs.gamespot.com/segacd/920185-night-trap/faqs/53217). My test sends Saturn pad inputs to Beetle. It listens for four code announcements and checks the picture after each of the 79 trap presses against the original footage.
 
-A full playthrough on a Japanese Saturn with SAROO is pending.
+The perfect run finished at **95/95** and played through the credits. I also let Lisa's rescue window close. The original loss scene played. At the disc break, the save had **52/52** caught. I loaded it from disc 2 in a fresh emulator session. Same room, same code, same count.
 
 ## License
 
-I released the port code under the [MIT license](LICENSE). The game and its footage belong to their respective owners. See the [third-party notices](THIRD-PARTY.md).
+My port code is [MIT licensed](LICENSE). The game and its footage belong to their respective owners. [Third-party notices](THIRD-PARTY.md).
