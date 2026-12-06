@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/media/night-trap-banner.svg" width="100%" alt="Night Trap for Sega Saturn, an unofficial fan port: Sega CD 32X edition, 8 live cameras, 2 discs, browser patcher. Not affiliated with Sega.">
+  <img src="docs/media/night-trap-banner.svg" width="100%" alt="Night Trap for Sega Saturn, an unofficial fan port: Sega CD 32X edition, native port, browser patcher. Not affiliated with Sega.">
 </p>
 
 # Night Trap for Sega Saturn
