@@ -58,6 +58,8 @@ def main():
         first, files = discs[0]
         ntts = first.read(*files["NTTS.BIN"])
         program = first.read(*files["NT.BIN"])
+        # The HUD uses four 11-word direction tables from the original panel.
+        (folder / "directions.bin").write_bytes(program[0x7f38:0x7f90])
         index = {"discs": [{"clips": [{"path": name, "lba": lba, "bytes": size}
                    for name, (lba, size) in names.items() if name.endswith(".SGA")]}
                    for _, names in discs]}

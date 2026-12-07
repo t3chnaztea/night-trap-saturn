@@ -9,7 +9,7 @@
 enum { MAX_TRAPS = 128, MAX_SEGMENTS = 320, MAX_EVENTS = 512,
        DISC_BREAK = 48360, END_GAME = 93600, SAVE_SCHEMA = 1 };
 enum { NORMAL, MANDATORY, DETRIMENTAL, OPTIONAL, CONDITIONAL };
-enum { TITLE, PLAY, PAUSE, SWAP, LOSS_FILM, LOST, WIN_FILM, WON };
+enum { TITLE, PLAY, PAUSE, SWAP, LOSS_FILM, LOST, WIN_FILM, WON, ATTRACT_END, OUTRO_WAIT };
 enum { GREEN, RED, YELLOW, PURPLE, ORANGE, BLUE };
 typedef struct {
     uint32_t open, close, cut, end, failure;
@@ -33,12 +33,15 @@ typedef struct {
 } game_save_t;
 _Static_assert(sizeof(game_save_t) <= BACKUP_MAX_BYTES, "checkpoint capacity");
 static game_save_t game;
-static unsigned mode, paused, film_end;
+static unsigned mode, paused, film_end, outro_start;
+static bool disconnect, painted_outro;
 static volatile unsigned epoch;
-static bool map_open, save_failed, base_ready, need_save;
+static bool save_failed, base_ready, need_save, requested_insert;
+static unsigned cursor, denied_until, code_until, paused_meter, tune_field;
+static unsigned tune_length;
 static volatile unsigned fields;
 static const game_scene_t *current;
-static game_scene_t title_films[2];
+static game_scene_t title_films[3];
 static bool retry_mount;
 static unsigned title_index;
 static const hud_color_t colors[] = {HUD_GREEN,HUD_RED,HUD_YELLOW,HUD_PURPLE,HUD_ORANGE,HUD_BLUE};
@@ -85,12 +88,14 @@ static bool load_game(void)
 static void reset_game(void)
 {
     memset(&game,0,sizeof game);
-    game.room=8; game.random=1;
+    game.room=cursor=5; game.random=1;
     game.selected=game.required=game.last_code=BLUE;
     game.code[0]=game.code[1]=BLUE;
     memset(game.branches,1,sizeof game.branches);
     game.targets[0]=2; game.targets[1]=3; game.targets[2]=4; game.targets[3]=15;
-    map_open=save_failed=need_save=false;
+    save_failed=need_save=false;
+    denied_until=code_until=0;
+    tune_length=0;
 }
 
 static const game_scene_t *segment(unsigned room, unsigned branch, unsigned now)
@@ -126,6 +131,7 @@ static void display_scene(const game_scene_t *s,unsigned now)
         bool ok=s->room==1 ? movie_enter_linear(s->file,s->first,s->start,s->stop)
                            : movie_enter(s->file,s->first,s->start,s->stop,s->still,now);
         if (!ok) fault(2);
+        if (s->still) movie_ambience(s->room);
     } else stop_movie();
     current=s;
 }
@@ -189,7 +195,11 @@ static unsigned meter(unsigned now)
 static void activate(unsigned now)
 {
     if (now<game.inhibit || game.forced_room) return;
-    if (game.selected!=game.required) {movie_effect(EFFECT_DENIED);return;}
+    if (game.selected!=game.required) {
+        denied_until=now+128;
+        movie_effect(EFFECT_DENIED);
+        return;
+    }
     unsigned choice=MAX_TRAPS;
     for (unsigned i=0; i<num_traps; ++i) {
         const trap_t *t=&traps[i];
@@ -202,7 +212,10 @@ static void activate(unsigned now)
     if (choice!=MAX_TRAPS) {
         game.results[choice]=1;
         game.inhibit=now+80;
-    } else movie_effect(EFFECT_MISS);
+    } else {
+        game.inhibit=now+64;
+        movie_effect(EFFECT_DENIED);
+    }
 }
 
 static void resolve_traps(unsigned now)
@@ -215,8 +228,12 @@ static void resolve_traps(unsigned now)
         game.results[i]=taken?2:3;
         /* The script can exempt the first or second eligible exposure from
          * the possible count, including a second chance at an escaped Auger. */
-        if (!game.suppress || --game.suppress!=0)
+        if (!game.suppress || --game.suppress!=0) {
             game.possible+=t->count;
+            if (!taken && t->count && current!=&title_films[2] &&
+                now>=game.inhibit && now>=code_until && now>=denied_until)
+                movie_effect(EFFECT_MISS);
+        }
         if (taken) {
             game.branches[t->room]=t->branch;
             if (t->cut==90664) game.final_taken=t->branch;
@@ -380,21 +397,37 @@ static void enter_title(bool retry)
     title_index=0;
     if (!retry && disc==1) {
         const disc_file_t *logo=disc_find("DPWORLDD.SGA");
+        const disc_file_t *titles=disc_find("59392800.SGA");
         const game_scene_t *briefing=segment(1,1,0);
-        if (!logo || !briefing) fault(1);
+        if (!logo || !titles || !briefing) fault(1);
         title_films[0]=(game_scene_t){0,(logo->bytes/10240)*4,logo,0,1,0};
-        title_films[1]=*briefing;
-        title_films[1].start+=title_films[0].stop;
-        title_films[1].stop+=title_films[0].stop;
+        title_films[1]=(game_scene_t){0,(titles->bytes/10240)*4,titles,0,1,0};
+        title_films[2]=*briefing;
     }
     epoch=fields;
     movie_prompt(false);
 }
 
-static void open_loss(unsigned now)
+/* Every ending dispatch reaches the same four credit reels. An early
+ * control-room loss displays the disconnect panel during the shutdown.
+ * The forced Tony/Cindy and hallway routes omit that panel. */
+static void outro(bool show_disconnect)
 {
     stop_movie();
-    mode=LOST;
+    disconnect=show_disconnect;
+    painted_outro=false;
+    if (show_disconnect) movie_prompt(false);
+    outro_start=fields;
+    mode=OUTRO_WAIT;
+}
+
+static void open_loss(unsigned now)
+{
+    if (game.loss_reason>=7 && game.loss_reason<=11) {
+        outro(false);
+        return;
+    }
+    stop_movie();
     /* Native score and mandatory checks precede their control films by
      * eight fields. Other failures use a room branch already on screen. */
     for (unsigned i=0; i<num_segments; ++i) {
@@ -407,27 +440,43 @@ static void open_loss(unsigned now)
         display_scene(s,now);
         return;
     }
+    fault(2);
 }
 
 static void hud_update(unsigned now)
 {
     hud_mode_t h=HUD_PLAY;
     switch(mode) {
-    case TITLE: h=need_save?HUD_NEED_SAVE:HUD_TITLE;break;
+    case ATTRACT_END: h=HUD_DISCONNECT;break;
+    case OUTRO_WAIT: h=disconnect?HUD_DISCONNECT:HUD_FILM;break;
+    case TITLE: h=need_save?HUD_NEED_SAVE:current?HUD_FILM:HUD_TITLE;break;
     case PAUSE: h=HUD_PAUSE;break;
-    case SWAP: h=save_failed?HUD_SWAP_UNSAVED:HUD_SWAP;break;
-    case LOSS_FILM: case LOST: h=HUD_LOST;break;
-    case WIN_FILM: case WON: h=HUD_WON;break;
-    default: if (map_open) h=HUD_MAP;break;
+    case SWAP:
+        if (requested_insert) h=save_failed?HUD_SWAP_UNSAVED:HUD_SWAP;
+        else h=save_failed?HUD_REMOVE_UNSAVED:HUD_REMOVE;
+        break;
+    case LOSS_FILM: case WIN_FILM: h=HUD_FILM;break;
+    case LOST: h=game.loss_reason==1||game.loss_reason==3||game.loss_reason==6?HUD_DISCONNECT:HUD_LOST;break;
+    case WON: h=HUD_WON;break;
+    default:
+        if (game.forced_room)
+            h=game.loss_reason==7||game.loss_reason==8?HUD_OVERRIDE:HUD_TEAM;
+        break;
     }
-    hud_state_t s={.tick=now,.room=game.room,.code=colors[game.selected],
-        .caught=game.caught,.possible=game.possible,.meter=mode==PLAY?meter(now):0,.mode=h};
+    unsigned elapsed=fields-tune_field;
+    if (elapsed>=tune_length) tune_length=0;
+    hud_state_t s={.snow=tune_length?1+elapsed/2:0,.tick=now,.room=game.room,.code=colors[game.selected],
+        .cursor=cursor,.caught=game.caught,.possible=game.possible,
+        .meter=mode==PAUSE?paused_meter:current && !current->still?meter(now):0,
+        .denied=now<denied_until,
+        .code_blank=(now<code_until || now<denied_until) && ((now/16)&1),.mode=h};
     hud_draw(&s);
 }
 
 static void start_disc(unsigned tick)
 {
     mode=PLAY; epoch=fields-tick;
+    tune_length=35; tune_field=fields;
     stop_movie();
 }
 
@@ -440,6 +489,7 @@ static bool resume_checkpoint(void)
         saved.selected>BLUE || saved.required>BLUE || saved.next_event>num_events)
         return false;
     game=saved;
+    cursor=game.room;
     return true;
 }
 
@@ -453,16 +503,25 @@ static bool remount(void)
 static void playing(unsigned now,uint16_t keys)
 {
     if (keys&PERIPHERAL_DIGITAL_START) {
+        tune_length=14; tune_field=fields;
+        paused_meter=current && !current->still?meter(now):0;
         paused=now; mode=PAUSE; stop_movie(); movie_pause_voice(); return;
     }
-    if (keys&PERIPHERAL_DIGITAL_A) map_open=!map_open;
-    int dx=!!(keys&PERIPHERAL_DIGITAL_RIGHT)-!!(keys&PERIPHERAL_DIGITAL_LEFT);
-    int dy=!!(keys&PERIPHERAL_DIGITAL_DOWN)-!!(keys&PERIPHERAL_DIGITAL_UP);
-    if (!game.forced_room && (dx || dy)) {
-        movie_stop_effects();
-        game.room=hud_room_step(game.room,dx,dy);
+    if (!game.forced_room) {
+        cursor=hud_room_step(cursor,
+            !!(keys&PERIPHERAL_DIGITAL_RIGHT)-!!(keys&PERIPHERAL_DIGITAL_LEFT),
+            !!(keys&PERIPHERAL_DIGITAL_DOWN)-!!(keys&PERIPHERAL_DIGITAL_UP));
+        if ((keys&PERIPHERAL_DIGITAL_A) && game.room!=cursor) {
+            tune_length=35; tune_field=fields;
+            movie_stop_effects();
+            game.room=cursor;
+        }
+    } else cursor=game.room;
+    if (keys&PERIPHERAL_DIGITAL_C) {
+        game.selected=(game.selected+1)%6;
+        code_until=now+64;
+        movie_effect(EFFECT_CHANGE);
     }
-    if (keys&PERIPHERAL_DIGITAL_C) {game.selected=(game.selected+1)%6;movie_effect(EFFECT_CHANGE);}
     advance_clock(now, keys);
     if (game.loss_tick && now>=game.loss_tick) {
         open_loss(now);
@@ -473,18 +532,14 @@ static void playing(unsigned now,uint16_t keys)
         stop_movie();
         save_failed=!base_ready || backup_write(SAVE_SCHEMA,&game,sizeof game)!=0;
         mode=SWAP;
+        requested_insert=false;
         movie_prompt(true);
         return;
     }
     unsigned ending=game.final_taken==6?92340:
                     game.final_taken==4?(captured_at(92312)?93240:92940):END_GAME;
     if (now>=ending) {
-        stop_movie();
-        if (game.final_taken==4 || game.final_taken==6) {
-            mode=WIN_FILM;
-            epoch=fields-END_GAME;
-            display_scene(segment(1,0,END_GAME),END_GAME);
-        } else mode=LOST;
+        outro(false);
         return;
     }
     const game_scene_t *s=segment(game.room,game.branches[game.room],now);
@@ -492,56 +547,106 @@ static void playing(unsigned now,uint16_t keys)
     display_scene(s,now);
 }
 
+/* RE-1 clock zero is the first briefing picture. The driveway and
+ * seven other camera timelines are already live behind room one. */
+static void begin_briefing(unsigned title_time)
+{
+    game.random=1+title_time/60;
+    title_index=2;
+    epoch=fields;
+    display_scene(&title_films[2],0);
+}
+
+static void title_update(unsigned now,uint16_t keys)
+{
+    if (retry_mount || disc==2) {
+        if (!(keys&PERIPHERAL_DIGITAL_START)) return;
+        if (retry_mount) {
+            stop_movie();
+            if (!remount()) {need_save=true;return;}
+            retry_mount=false;
+        }
+        if (disc==2 && !resume_checkpoint()) {
+            retry_mount=need_save=true;
+            return;
+        }
+        start_disc(disc_start);
+        return;
+    }
+    if (title_index==2) {
+        advance_clock(now,0);
+        if (now>=8388) {
+            /* The original unattended briefing dispatches the disconnect
+             * sequence at 2:19.8 and then returns to its opening. */
+            stop_movie();
+            mode=ATTRACT_END;
+            movie_prompt(false);
+        } else if (keys && now>=20) start_disc(now);
+        return;
+    }
+    if (keys&PERIPHERAL_DIGITAL_START) {
+        begin_briefing(now);
+        return;
+    }
+    if (current && movie_finished()) {
+        if (title_index==1) {begin_briefing(now);return;}
+        ++title_index;
+        game_scene_t *film=&title_films[title_index];
+        unsigned duration=film->stop-film->start;
+        film->start=now;
+        film->stop=now+duration;
+    }
+    display_scene(&title_films[title_index],now);
+}
+
 static void update(unsigned f,uint16_t keys)
 {
     unsigned now=f-epoch;
     switch(mode) {
-    case TITLE:
-        if (keys&PERIPHERAL_DIGITAL_START) {
-            if (retry_mount) {
-                stop_movie();
-                if (!remount()) {
-                    need_save=true;
-                    hud_update(0);
-                    return;
-                }
-                retry_mount=false;
-            }
-            if (disc==2 && !resume_checkpoint()) {
-                retry_mount=true;
-                need_save=true;
-                hud_update(0);
-                return;
-            }
-            if (disc==1) game.random=1+now/60;
-            start_disc(disc_start);
-        } else if (disc==1 && !retry_mount) {
-            if (current && movie_finished()) {
-                ++title_index;
-                if (title_index==2) {
-                    stop_movie();
-                    movie_prompt(false);
-                } else {
-                    unsigned duration=title_films[1].stop-title_films[1].start;
-                    title_films[1].start=now;
-                    title_films[1].stop=now+duration;
-                }
-            }
-            if (title_index<2) display_scene(&title_films[title_index],now);
-        }
+    case TITLE: title_update(now,keys);break;
+    case ATTRACT_END:
+        if (now>=8388+(32+96)*4) enter_title(false);
         break;
     case PLAY: playing(now,keys);break;
     case PAUSE:
-        if (keys&PERIPHERAL_DIGITAL_START) {
+        if (!game.forced_room)
+            cursor=hud_room_step(cursor,
+                !!(keys&PERIPHERAL_DIGITAL_RIGHT)-!!(keys&PERIPHERAL_DIGITAL_LEFT),
+                !!(keys&PERIPHERAL_DIGITAL_DOWN)-!!(keys&PERIPHERAL_DIGITAL_UP));
+        if (keys&(PERIPHERAL_DIGITAL_START|PERIPHERAL_DIGITAL_A)) {
+            if ((keys&PERIPHERAL_DIGITAL_A) && game.room!=cursor) {
+                game.room=cursor;
+                movie_stop_effects();
+            }
             start_disc(paused);
             movie_resume_voice();
         }
         break;
     case SWAP:
-        if ((keys&PERIPHERAL_DIGITAL_START) && remount() && disc==2 && disc_start==DISC_BREAK) start_disc(DISC_BREAK);
+        if (keys&PERIPHERAL_DIGITAL_START) {
+            /* SAROO can already have the next image mounted. A CD-R user
+             * can press Start before opening the tray and again after. */
+            if (remount() && disc==2 && disc_start==DISC_BREAK) start_disc(DISC_BREAK);
+            else requested_insert=true;
+        }
         break;
     case LOSS_FILM:
-        if (now>=film_end) {stop_movie();mode=LOST;}
+        if (now>=film_end) outro(true);
+        break;
+    case OUTRO_WAIT:
+        /* The RE-1 shutdown scripts wait 32 updates before clearing the
+         * picture and another 64 before starting the credits clock. */
+        if (!disconnect && fields-outro_start>=32*4 && current==NULL && !painted_outro) {
+            movie_prompt(false);
+            painted_outro=true;
+        }
+        if (fields-outro_start>=(32+64)*4) {
+            mode=WIN_FILM;
+            epoch=fields-END_GAME;
+            const game_scene_t *first=segment(1,0,END_GAME);
+            if (!first) fault(2);
+            display_scene(first,END_GAME);
+        }
         break;
     case WIN_FILM: {
         const game_scene_t *s=segment(1,0,now);

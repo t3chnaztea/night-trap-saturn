@@ -90,6 +90,7 @@ static bool unpack(unsigned *cursor, unsigned kind, uint8_t *out,
     return true;
 }
 
+#ifndef NIGHT_TRAP_GAME
 static void draw_label(const char *label, unsigned top)
 {
     static const char letters[] = "PRESTAINCD2";
@@ -113,12 +114,18 @@ static void draw_label(const char *label, unsigned top)
     }
 }
 
+#endif
+
 void movie_prompt(bool swap)
 {
     memset(picture, 0, sizeof picture);
+#ifdef NIGHT_TRAP_GAME
+    (void)swap;
+#else
     if (swap)
         draw_label("INSERT DISC 2", 85);
     draw_label("PRESS START", swap ? 119 : 105);
+#endif
     unsigned page = visible_page ^ 1;
     scu_dma_transfer(0, (void *)VDP2_VRAM_ADDR(page * 2, 0), picture, sizeof picture);
     scu_dma_transfer_wait(0);
@@ -148,6 +155,10 @@ void movie_vblank(unsigned now)
 
 void movie_cancel(void)
 {
+#ifdef NIGHT_TRAP_GAME
+    MEMORY_WRITE(16,SCSP(3*32+22),0);
+    MEMORY_WRITE(16,SCSP(3*32),0x1000);
+#endif
     pending_page = -1;
     key_on = false;
     audio_primed = false;
@@ -209,14 +220,16 @@ bool movie_enter_linear(const disc_file_t *file, unsigned first, unsigned start,
 /* The color announcement files are linear audio-only SGA chunks. The
  * second SCSP slot mixes spoken dialogue with the normal camera stream. */
 struct sample { unsigned offset, length, pitch; };
-static struct sample effects[3], voice;
+static struct sample effects[3], ambience[2], voice;
 static unsigned voice_start;
 
 static bool load_sample(const disc_file_t *file, unsigned address, unsigned capacity,
                         struct sample *out)
 {
-    static uint8_t raw[24576] __aligned(4);
-    static int8_t samples[24576];
+    static uint8_t raw[38912] __aligned(4);
+    int8_t samples[2048];
+    volatile uint16_t *wave=(volatile uint16_t *)(0x25a00000UL+address);
+    unsigned high=0;
     if (!file || !file->bytes || file->bytes>sizeof raw ||
         cd_block_sectors_read(file->fad,raw,file->bytes))
         return false;
@@ -231,17 +244,17 @@ static bool load_sample(const disc_file_t *file, unsigned address, unsigned capa
         rate=frequency;
         unsigned n=length-8;
         if (n && !data[length-1]) --n;
-        sga_decode_pcm(samples+count,data+8,n);
-        count+=n;
+        if (n>sizeof samples || n>capacity-count) return false;
+        sga_decode_pcm(samples,data+8,n);
+        for (unsigned i=0;i<n;++i,++count) {
+            if (count&1) wave[count/2]=(high<<8)|(uint8_t)samples[i];
+            else high=(uint8_t)samples[i];
+        }
         pos+=length+4;
     }
     if (!count || count>capacity || !rate) return false;
     while (pos<file->bytes) if (raw[pos++]) return false;
-    volatile uint16_t *wave=(volatile uint16_t *)(0x25a00000UL+address);
-    for (unsigned i=0;i<count;i+=2) {
-        uint8_t a=(uint8_t)samples[i], b=i+1<count?(uint8_t)samples[i+1]:0;
-        wave[i/2]=(uint16_t)((unsigned)a<<8|b);
-    }
+    if (count&1) wave[count/2]=high<<8;
     /* SCSP pitch at octave -2. 96750/65536 converts the source step
      * (12.5 MHz / 384 / 2048) to 1/1024 of a 11025 Hz octave. */
     unsigned step=(rate*96750u+32768u)>>16;
@@ -252,14 +265,18 @@ static bool load_sample(const disc_file_t *file, unsigned address, unsigned capa
     return true;
 }
 
-static void play_sample(const struct sample *sample,unsigned channel)
+static void play_sample(const struct sample *sample,unsigned channel,bool loop)
 {
     volatile uint16_t *slot=(volatile uint16_t *)SCSP(channel*32);
     slot[0]=0x1000;
+    uint16_t key_off=cpu_frt_count_get();
     slot[1]=sample->offset;slot[2]=0;slot[3]=sample->length;slot[4]=slot[5]=31;
     slot[6]=slot[7]=0;slot[8]=sample->pitch;slot[9]=slot[10]=0;slot[11]=0xe000;
     MEMORY_WRITE(16,SCSP(0x400),0x020f);
-    slot[0]=0x1810|(sample->offset>>16);
+    /* The SCSP samples key changes at 44.1 kHz. Keep the key off for
+     * at least one sample before retriggering the same slot. */
+    while ((uint16_t)(cpu_frt_count_get()-key_off)<8) {}
+    slot[0]=(loop?0x1830:0x1810)|(sample->offset>>16);
 }
 
 bool movie_voice(const disc_file_t *file)
@@ -274,15 +291,23 @@ bool movie_voice(const disc_file_t *file)
 bool movie_load_effects(void)
 {
     static const char *const names[]={"CHANGE.SGA","MISS.SGA","DENIED.SGA"};
+    /* The boot DSP ring occupies 0x30000 through 0x3ffff.
+     * Keep the three one-shot samples above the two room ambience banks. */
     for (unsigned i=0;i<3;++i)
-        if (!load_sample(disc_find(names[i]),0x30000+i*0x4000,0x4000,&effects[i]))
+        if (!load_sample(disc_find(names[i]),0x60000+i*0x4000,0x4000,&effects[i]))
             return false;
-    return true;
+    return load_sample(disc_find("CRICK2.SGA"),0x40000,0x10000,&ambience[0]) &&
+           load_sample(disc_find("FROG2.SGA"),0x50000,0x10000,&ambience[1]);
+}
+
+void movie_ambience(unsigned room)
+{
+    play_sample(&ambience[room==5],3,true);
 }
 
 void movie_effect(unsigned effect)
 {
-    if (effect<3) play_sample(&effects[effect],2);
+    if (effect<3) play_sample(&effects[effect],2,false);
 }
 
 static void mute_effects(void)
@@ -317,7 +342,7 @@ void movie_resume_voice(void)
 {
     if (voice.length) {
         voice_start=audio_fields;
-        play_sample(&voice,1);
+        play_sample(&voice,1,false);
     }
 }
 
@@ -362,6 +387,9 @@ static bool prepare_frame(void)
     if (!w || !h || w > 320 || h > HEIGHT)
         return false;
     unsigned x = (320 - w) / 2, y = (HEIGHT - h) / 2;
+#ifdef NIGHT_TRAP_GAME
+    if (!linear && w==272 && h==136) y=8;
+#endif
 #ifdef NIGHT_TRAP_GAME
     if (f->kind==0xc1) {
         if (!sga_decode_c1(&picture[y][x],STRIDE,w,h,f->video,f->size)) return false;

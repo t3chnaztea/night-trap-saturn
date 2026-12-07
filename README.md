@@ -6,7 +6,7 @@
 
 ![Prerelease: v0.1.0-rc1](https://img.shields.io/badge/prerelease-v0.1.0--rc1-orange)
 ![Beetle Saturn: 95/95 Augers](https://img.shields.io/badge/Beetle%20Saturn-95%2F95%20Augers-2ea44f)
-![Saturn console test: pending](https://img.shields.io/badge/Saturn%20console%20test-pending-lightgrey)
+![Saturn with SAROO: working](https://img.shields.io/badge/Saturn%20with%20SAROO-working-2ea44f)
 
 Night Trap was my favorite game as a kid. So when a Redditor who'd seen my other Saturn ports asked if I could port it, I was delighted. Happy to.
 
@@ -17,23 +17,25 @@ It's a native Saturn player for the US Sega CD 32X edition. Your two discs suppl
 [**Build both Saturn discs in your browser**](https://t3chnaztea.github.io/night-trap-saturn/) · [Download the RC1 patcher ZIP](https://github.com/t3chnaztea/night-trap-saturn/releases/download/v0.1.0-rc1/night-trap-saturn-patcher.zip)
 
 > [!NOTE]
-> **Status:** RC1 passed in Beetle Saturn. All 95 Augers caught, good ending reached. It hasn't run on a real Saturn yet. Mine's a Japanese console with a SAROO. That test is next.
+> **Status:** RC1 passed in Beetle Saturn. All 95 Augers caught, good ending reached. A player confirmed RC1 works on a real Saturn with SAROO.
 
 <p align="center">
   <a href="docs/media/gameplay.mp4"><img src="docs/media/gameplay.gif" width="400" alt="The entryway camera, then a switch to the living room, where a trap catches an Auger and the count goes from 25 to 26"></a>
 </p>
 
-*Beetle Saturn capture.* Listen for "red" in the entryway. At 0:17 the living room trap takes my catch count from 25 to 26. [Watch the 21-second clip with sound](docs/media/gameplay.mp4). Real console video comes after the hardware test.
+*RC1 in Beetle Saturn.* Listen for "red" in the entryway. At 0:17 the living room trap takes my catch count from 25 to 26. [Watch the 21-second clip with sound](docs/media/gameplay.mp4).
 
 ## Who's behind this
 
 Software's my day job. This is my third Saturn port, after [Sonic CD](https://github.com/t3chnaztea/sonic-cd-saturn) and [Snatcher](https://github.com/t3chnaztea/snatcher-saturn).
 
-I build these with frontier AI models, so most of the code is AI work. The goal is to keep the artistic intent intact: the original footage, the original voices, the original timing. I check every build against the original footage, then test on my own console. Sonic CD has run on my Saturn. This one hasn't yet, and the status above doesn't change until it does.
+I build these with frontier AI models, so most of the code is AI work. The goal is to keep the artistic intent intact: the original footage, the original voices, the original timing. I check every build against the original footage, then test on my own console. Another player got Night Trap running on a Saturn with SAROO.
 
 It's free, for the community. If a few more people end up playing Night Trap, even better.
 
 ## Controls
+
+These are the RC1 controls shown in the clip.
 
 | Saturn pad | What it does |
 | --- | --- |
@@ -42,6 +44,8 @@ It's free, for the community. If a few more people end up playing Night Trap, ev
 | B | Fire the trap when the meter turns red |
 | C | Cycle the access code to the color you heard |
 | Start | Skip the briefing, pause or resume |
+
+In the source build, the D-pad moves the green cursor. A tunes that camera. Start opens the floor plan and pauses the clock. B fires when the indicator turns red. C changes the code.
 
 ## Build your discs
 
@@ -102,13 +106,14 @@ All of this is RC1 in Beetle Saturn. My route follows [Christopher Hopkins's Nig
 
 ## Known issues
 
-- No real Saturn run yet. Japanese Saturn with SAROO is next.
+- RC1 works on a Saturn with SAROO. I don't have the console model or firmware from that test.
 - The SD card swap at 13:26 is only proven as a tray swap in the emulator. If it fails on your console, boot disc 2.
 - Only the US 32X RE-1 discs work. Other releases get rejected.
 - The browser patcher is only tested in desktop Chrome.
-- Other emulators, MiSTer and burned CD-Rs are untested.
+- A player got a red screen in SSF. I checked both RC1 images. I don't have the SSF build or the cause yet.
+- MiSTer and burned CD-Rs are untested.
 
-If you run it on a console before I do, open an issue with your Saturn model, SAROO firmware and what you saw.
+If you test it on another console, open an issue with your Saturn model, SAROO firmware and what you saw.
 
 ## License
 

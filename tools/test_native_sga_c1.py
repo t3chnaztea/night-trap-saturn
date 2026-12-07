@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(dir=scratch) as work:
     total = 0
     for clip in args.clips:
         raw = clip.read_bytes()
-        if clip.name.upper() == "FLORPLAN.BIN":
+        if clip.name.upper() in ("FLORPLAN.BIN", "CTLPANEL.BIN"):
             kind, stream, size = struct.unpack_from(">BBH", raw)
             frames = [Chunk(0, kind, stream, raw[4:4+size])]
         else:

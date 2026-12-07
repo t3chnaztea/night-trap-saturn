@@ -35,7 +35,7 @@ IMAGE_1ST_READ_BIN:= 0.BIN
 IP_TITLE:= NIGHT TRAP CAMERAS
 IP_VERSION:= $(if $(filter m3,$(MILESTONE)),V0.003,V0.004)
 ifneq ($(filter m5 m6,$(MILESTONE)),)
-SH_SRCS+= src/gameplay.c src/hud.c src/backup.c
+SH_SRCS+= src/gameplay.c src/hud.c src/ui_assets.c src/backup.c
 SH_CFLAGS+= -DNIGHT_TRAP_GAME
 IP_TITLE:= NIGHT TRAP
 IP_VERSION:= $(if $(filter m5,$(MILESTONE)),V0.005,V0.006)

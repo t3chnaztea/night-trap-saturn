@@ -14,6 +14,7 @@ bool movie_enter_linear(const disc_file_t *file, unsigned first, unsigned start,
 enum { EFFECT_CHANGE, EFFECT_MISS, EFFECT_DENIED };
 bool movie_load_effects(void);
 void movie_effect(unsigned effect);
+void movie_ambience(unsigned room);
 void movie_stop_effects(void);
 void movie_pause_voice(void);
 void movie_resume_voice(void);

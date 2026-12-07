@@ -4,6 +4,9 @@
 #include <CommonCrypto/CommonDigest.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -206,62 +209,43 @@ static void swap_media(unsigned eject_at)
     }
 }
 
-static uint32_t screen_rgb(unsigned x, unsigned y)
+/* Snapshot the same displayed raster already acknowledged by report_hud().
+ * This command never polls the controller or advances emulated time. */
+static void snapshot(unsigned observed_field)
 {
-    const size_t col = x + (video_width - 320) / 2;
-    const uint8_t *p = video_pixels + (y * video_width + col) * 3;
-    return (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
-}
-
-static uint64_t white_glyph(unsigned x, unsigned y)
-{
-    uint64_t bits = 0;
-    for (unsigned row = 0; row < 7; row++) {
-        for (unsigned col = 0; col < 5; col++) {
-            const uint32_t pixel = screen_rgb(x + col, y + row);
-            bits = (bits << 1) | ((pixel & 0xf8f8f8) == 0xf8f8f8);
-        }
+    char path[64];
+    if ((video_width != 330 && video_width != 352) || video_height != 224)
+        fail("Snapshot requested outside the active 320x224 display");
+    snprintf(path, sizeof(path), "snapshot-%u.ppm", observed_field);
+    FILE *out = fopen(path, "wb");
+    if (!out) fail("Cannot create snapshot");
+    if (fprintf(out, "P6\n320 224\n255\n") < 0) fail("Cannot write snapshot header");
+    for (unsigned y = 0; y < 224; y++) {
+        size_t offset = 3 * (y * video_width + (video_width - 320) / 2);
+        if (fwrite(video_pixels + offset, 3, 320, out) != 320)
+            fail("Cannot write snapshot pixels");
     }
-    return bits;
+    if (fclose(out)) fail("Cannot finish snapshot");
+    printf("snapshot %u\n", observed_field);
+    fflush(stdout);
 }
 
 /* Observe the emulated display. No game RAM addresses enter this protocol. */
-static void report_hud(unsigned proof)
+static unsigned char *display;
+#define DISPLAY_SIZE (320 * 224 * 3)
+
+static void report_hud(void)
 {
     printf("hud %u %x", frame, mask);
-    if ((video_width != 330 && video_width != 352) || video_height != 224) {
-        puts(" boot");
-        fflush(stdout);
-        return;
-    }
-    unsigned selected = 0;
-    for (unsigned i = 0; i < 8; i++) {
-        uint32_t c = screen_rgb(2 + 80 * (i % 4), 2 + 11 * (i / 4));
-        if (((c >> 8) & 255) > (c >> 16) + 100) selected = 2 + i;
-    }
-    unsigned red = screen_rgb(58, 214);
-    printf(" %u %06x %u %09llx/%09llx", selected, screen_rgb(75,203),
-           (red >> 16) > 180 && ((red >> 8) & 255) < 110,
-           (unsigned long long)white_glyph(82,213), (unsigned long long)white_glyph(88,213));
-    static const unsigned positions[] = {4,10,22,28,175,181,252,258};
-    for (unsigned i = 0; i < 8; i++) {
-        printf(" %09llx", (unsigned long long)white_glyph(positions[i], 202));
-    }
-    if (proof) {
-        CC_SHA256_CTX ctx;
-        unsigned char hash[CC_SHA256_DIGEST_LENGTH];
-        CC_SHA256_Init(&ctx);
-        unsigned left = proof & 32 ? 24 : 0;
-        unsigned top = proof & 32 ? 44 : 24;
-        for (size_t y = top; y < 224-top; y++) {
-            size_t off = (y*video_width + (video_width-320)/2 + left)*3;
-            CC_SHA256_Update(&ctx, video_pixels+off, (320-2*left)*3);
+    if ((video_width == 330 || video_width == 352) && video_height == 224) {
+        for (unsigned y = 0; y < 224; y++) {
+            size_t offset = (y * video_width + (video_width - 320) / 2) * 3;
+            memcpy(display + y * 320 * 3, video_pixels + offset, 320 * 3);
         }
-        CC_SHA256_Final(hash, &ctx);
-        putchar(' ');
-        for (unsigned i=0; i<sizeof hash; i++) printf("%02x",hash[i]);
+        puts(" display");
+    } else {
+        puts(" boot");
     }
-    putchar('\n');
     fflush(stdout);
 }
 
@@ -339,6 +323,11 @@ int main(int argc, char **argv)
     void *bram = NULL;
     size_t bram_size = 0;
     if (game_route) {
+        int fd = open("display.rgb", O_RDWR);
+        if (fd < 0) fail("Missing QA framebuffer");
+        display = mmap(NULL, DISPLAY_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        close(fd);
+        if (display == MAP_FAILED) fail("Cannot map QA framebuffer");
         voice = fopen("voices.raw", "wb");
         if (!voice) fail("Cannot open voice capture");
         bram = p_retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
@@ -349,9 +338,16 @@ int main(int argc, char **argv)
         unsigned flags = 0;
         if (game_route) {
             char command[64], extra;
-            if (!fgets(command,sizeof command,stdin) ||
-                sscanf(command,"%x %u %c",&mask,&flags,&extra)!=2 || mask>65535 || flags>63)
-                fail("Invalid game route command");
+            do {
+                if (!fgets(command, sizeof(command), stdin) ||
+                    sscanf(command, "%x %u %c", &mask, &flags, &extra) != 2 ||
+                    mask > 65535 || flags > 64)
+                    fail("Invalid game route command");
+                if (flags == 64) {
+                    if (!frame || mask || !video_seen) fail("No displayed frame to save");
+                    snapshot(frame - 1);
+                }
+            } while (flags == 64);
             if (record_voice && !(flags & 16) && fflush(voice)) fail("Cannot flush sampled audio");
             record_voice = flags & 16;
             if (flags & 2) backup_image(bram, bram_size, true);
@@ -369,7 +365,7 @@ int main(int argc, char **argv)
         if (pad_read) pad_frames++;
         if (game_route) {
             if ((requested_buttons & mask) != mask) fail("Core did not query the requested pad action");
-            report_hud(flags & (1|32));
+            report_hud();
         }
         if (rooms && mask) {
             if ((requested_buttons & mask) != mask) fail("Core did not request a scripted button");

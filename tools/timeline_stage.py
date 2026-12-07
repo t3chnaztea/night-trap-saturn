@@ -62,13 +62,15 @@ def compile_game(ntts, program, index, number, start, stop):
     rows = []
     for s in movie_segments(ntts, index):
         begin, end = s["start_tick"], s["end_tick"]
-        if end <= start or begin >= stop:
+        # Early losses lead to the same closing reel on disc one.
+        closing_reel = number == 1 and s["room"] == 1 and s["branch"] == 0 and begin >= 93600
+        if end <= start or (begin >= stop and not closing_reel):
             continue
         filename = s["filename"]
         files.add(filename)
         # A failed rescue before the disc break finishes on disc one.
         # Keep its complete movie available after the normal swap tick.
-        segment_stop = end if s["room"] == 1 and begin < stop else min(end, stop)
+        segment_stop = end if s["room"] == 1 else min(end, stop)
         rows.append((max(begin, start), segment_stop, max(0, start - begin) // 4,
                      s["room"], s["branch"], filename.encode("ascii")))
     events = clock_events(program)

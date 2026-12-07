@@ -152,7 +152,7 @@ def main():
     full_game = ROOT / "dist/Night-Trap-M6-v006"
     game_discs = ["--cue", full_game / "Disc 1/night-trap.cue",
                   "--disc2", full_game / "Disc 2/night-trap.cue"]
-    for profile in (("opening", "miss", "perfect") if args.mode == "full" else ("smoke",)):
+    for profile in (("opening", "sounds", "miss", "perfect") if args.mode == "full" else ("smoke",)):
         routes.append(("qa_game.py", [profile, *game_discs]))
     for script, arguments in routes:
         result = subprocess.call(["nice", sys.executable, ROOT / "tools" / script, *arguments])

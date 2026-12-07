@@ -77,7 +77,10 @@ def stage(directory, milestone, number, swap_probe=False, game=False):
                                         number, start, game_stop)
             (directory / 'GAME.TBL').write_bytes(rules)
             names.update(extra)
-            names.add('FLORPLAN.BIN')
+            names.update(('FLORPLAN.BIN', 'CTLPANEL.BIN', 'CRICK2.SGA', 'FROG2.SGA'))
+            if number == 1:
+                names.add('59392800.SGA')
+            (directory / 'UIDATA.BIN').write_bytes(read('NT.BIN')[0x7800:0xA000])
         for name in sorted(names):
             (directory / name).write_bytes(read(name))
         (directory / 'ROOMS.TBL').write_bytes(header + table)

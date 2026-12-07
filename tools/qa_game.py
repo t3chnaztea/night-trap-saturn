@@ -3,11 +3,11 @@
 import argparse
 import array
 from contextlib import ExitStack
-from dataclasses import dataclass
 import fcntl
 import hashlib
 import json
 import math
+import mmap
 import os
 from pathlib import Path
 import shutil
@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+from qa_panel import Panel, crop
+from qa_sounds import verify as verify_sounds
 from qa_rooms import ROOT, original_m4, track_file
 from qa_m2 import sha, mix_reference
 from sga import iter_chunks
@@ -27,70 +29,34 @@ from timeline import trap_rows
 # moves, including the four code observations. Facts are stored as byte pairs.
 FAQ_MOVES = "df56f517214246c39580ab755d1c380d24c976ea721694ce1cc6e0a4aa0e8b33"
 START = 8
-LEFT, RIGHT, UP = 64, 128, 16
+LEFT, RIGHT, UP, DOWN = 64, 128, 16, 32
 A, B, C = 1, 256, 2048  # Beetle maps libretro B, A, R1 onto Saturn A, B, C.
 BREAK = 48360
 NAMES = ("GREEN","RED","YELLOW","PURPLE","ORANGE","BLUE")
-COLORS = (0x93e4,0x8cff,0x83ff,0xe99f,0x825f,0xfd48)
 # The original NT.BIN calls for four code announcements. These colors are
 # the fixed-seed profile's expected draws in that order.
 ANNOUNCE = ((20400,6,1),(32364,4,2),(49020,6,4),(51308,4,1))
 APPLY = ((21600,1),(33000,2),(50160,4),(51564,1))
-DIGITS = [(14,17,19,21,25,17,14),(4,12,4,4,4,4,14),(14,17,1,2,4,8,31),
-          (30,1,1,14,1,1,30),(2,6,10,18,31,2,2),(31,16,16,30,1,1,30),
-          (14,16,16,30,17,17,14),(31,1,2,4,8,8,8),(14,17,17,14,17,17,14),
-          (14,17,17,15,1,1,14)]
-LETTERS = {"S":(15,16,16,14,1,1,30), "D":(30,17,17,17,17,17,30),
-           "P":(30,17,17,30,16,16,16), "I":(14,4,4,4,4,4,14),
-           "G":(14,17,16,23,17,17,15), "M":(17,27,21,21,17,17,17),
-           "N":(17,25,25,21,19,19,17), "A":(14,17,17,31,17,17,17), "T":(31,4,4,4,4,4,4)}
-MODES = {"S":"title","A":"play","D":"map","P":"pause","I":"swap","G":"lost","M":"won","N":"no-checkpoint"}
 COLOR555 = bytes(i & 248 for i in range(256))
-
-
-def glyph(rows):
-    return sum(bits << (5*(6-y)) for y,bits in enumerate(rows))
-
-
-GLYPHS = {glyph(rows):n for n,rows in enumerate(DIGITS)}
-ALPHABET = {glyph(rows):c for c,rows in LETTERS.items()}
-
-
-def rgb(word):
-    return ((word&31)<<19) | (((word>>5)&31)<<11) | (((word>>10)&31)<<3)
-
-
-@dataclass(frozen=True)
-class HUD:
-    mode: str
-    second: int
-    room: int
-    caught: int
-    possible: int
-    color: int
-    red: bool
-
-
-def parse_hud(words):
-    if len(words) < 15:
-        return None
-    room, color, red = int(words[3]),int(words[4],16),int(words[5])
-    letters = [ALPHABET.get(int(s,16)) for s in words[6].split("/")]
-    mode = MODES.get(letters[0])
-    if mode == "title" and letters[1] == "A":
-        mode = "save-failed"
-    values = [GLYPHS.get(int(x,16)) for x in words[7:15]]
-    colors = tuple(rgb(c) for c in COLORS)
-    if mode is None or None in values or color not in colors or room not in range(2,10):
-        return None
-    mm,ss,caught,possible = [a*10+b for a,b in zip(values[::2],values[1::2])]
-    return HUD(mode, mm*60+ss, room,caught,possible, colors.index(color),bool(red))
+CAMERA = (24,8,272,136)
+LOGO = (16,24,288,176)
+CINEMA = (16,32,288,160)
+CREDITS = (76,60,168,104)
 
 
 class Session:
-    def __init__(self, host, content, folder, core, bios, checkpoint=None):
+    def __init__(self, host, content, folder, core, bios, panel, checkpoint=None, screenshots=False):
         folder.mkdir()
         self.folder = folder
+        self.panel = panel
+        self.proof_box = CAMERA
+        self.last_panel = None
+        display = folder/"display.rgb"
+        with display.open("w+b") as shared:
+            shared.truncate(320*224*3)
+            self.display=mmap.mmap(shared.fileno(),0,access=mmap.ACCESS_READ)
+        self.screenshots = screenshots
+        self.shots = {}
         if checkpoint is not None:
             shutil.copyfile(checkpoint,folder/"backup-in.srm")
         self.log = (folder/"core.log").open("w")
@@ -118,14 +84,43 @@ class Session:
         self.field += 1
         if len(words)<3 or words[0]!="hud" or int(words[1])!=self.field or int(words[2],16)!=mask:
             raise ValueError(f"lost normal controller/video stream at field {self.field}: {line[:120]!r}")
-        state = parse_hud(words)
-        if state and (not self.state or state.second!=self.state.second or state.mode!=self.state.mode):
+        active = words[3:] == ["display"]
+        state = self.panel.read(self.display) if active else None
+        if state and state.mode=="play" and state.room>=2 and state.caught>=0:
+            self.last_panel=state
+        if state and (not self.state or state.second!=self.state.second):
             self.last_change = self.field
         if mask or state != self.state:
             print(self.field,mask,state,sep="\t",file=self.trace,flush=True)
         self.state = state
-        self.digest = words[15] if len(words)>15 else None
+        self.digest = hashlib.sha256(crop(self.display,*self.proof_box)).hexdigest() if active and flags&1 else None
+        if self.screenshots and state:
+            if state.mode in ("team","override"): self.photo(state.mode)
+            if state.mode=="play":
+                if state.meter_band and state.second>0: self.photo(f"meter-{state.meter_band}")
+                if state.color>=0 and state.second>0: self.photo(f"code-{NAMES[state.color].lower()}")
+                if "tuning-static" not in self.shots:
+                    # RE-1 repeats its 32x32 monochrome noise tile across the viewport.
+                    tile=crop(self.display,24,8,32,32)
+                    noise=bytes([200])*3
+                    lit=tile[::3].count(200)
+                    if (150<lit<900 and tile==crop(self.display,56,8,32,32) and
+                        {tile[p:p+3] for p in range(0,len(tile),3)}=={bytes(3),noise}):
+                        self.photo("tuning-static")
         return state
+
+    def photo(self, name):
+        if not self.screenshots or name in self.shots:
+            return
+        self.process.stdin.write("0 64\n")
+        self.process.stdin.flush()
+        expected = f"snapshot {self.field}"
+        if self.process.stdout.readline().strip() != expected:
+            raise ValueError(f"could not photograph {name} at field {self.field}")
+        path = self.folder / f"{name}.ppm"
+        (self.folder / f"snapshot-{self.field}.ppm").rename(path)
+        self.shots[name] = {"field": self.field, "file": str(path.relative_to(self.folder.parent)),
+                            "sha256": sha(path)}
 
     def until(self, predicate, limit, description):
         for _ in range(limit):
@@ -139,18 +134,21 @@ class Session:
         for _ in range(4): self.step()
 
     def select(self, room, color):
-        for _ in range(12):
-            s = self.state
-            if not s or s.mode not in ("map","play"):
+        grid=((2,3,6,4),(9,8,7,5))
+        locations={r:(x,y) for y,row in enumerate(grid) for x,r in enumerate(row)}
+        for _ in range(30):
+            s=self.state
+            if not s or s.mode not in ("pause","play") or s.cursor not in locations:
                 raise ValueError(f"field {self.field}: camera control unavailable: {s}")
-            if s.room == room and s.color == color:
+            if s.cursor==room and (s.room==room or s.mode=="pause") and s.color==color:
                 return
-            button = 0
-            if (s.room-2)//4 != (room-2)//4:
-                button |= UP
-            dx = ((room-2)%4 - (s.room-2)%4) % 4
-            if dx: button |= LEFT if dx==3 else RIGHT
-            if s.color != color: button |= C
+            x,y=locations[s.cursor]
+            tx,ty=locations[room]
+            button=0
+            if y!=ty: button=UP if ty<y else DOWN
+            elif x!=tx: button=LEFT if (tx-x)%4==3 else RIGHT
+            elif s.mode=="play" and s.room!=room: button=A
+            if s.color>=0 and s.color!=color and s.mode=="play": button|=C
             self.pulse(button)
         raise ValueError(f"camera {room} or color {color} did not appear: {self.state}")
 
@@ -165,6 +163,7 @@ class Session:
         if self.process.poll() is None:
             self.process.kill()
             self.process.wait()
+        self.display.close()
         self.trace.close()
         self.log.close()
         self.process.stdin.close()
@@ -177,24 +176,17 @@ def data(spans, name):
 
 
 def movie_hash(pic,w,h):
-    if w>320 or h>176: raise ValueError("proof crop exceeds the video viewport")
-    pic=pic.translate(COLOR555)
-    side=bytes((320-w)//2*3)
-    pad=bytes(320*3*((176-h)//2))
-    digest=hashlib.sha256(pad)
-    for y in range(h):
-        digest.update(side+pic[y*w*3:(y+1)*w*3]+side)
-    digest.update(pad)
-    return digest.hexdigest()
+    if len(pic)!=w*h*3: raise ValueError("proof size differs from decoded frame")
+    return hashlib.sha256(pic.translate(COLOR555)).hexdigest()
 
 
-def clip_proofs(spans, name, count=50):
+def clip_proofs(spans, name, count=50, first=0):
     decoded=Decoder()
     hashes=set()
-    for c in iter_chunks(data(spans,name)):
-        if c.kind!=0x81: continue
+    for n,c in enumerate(c for c in iter_chunks(data(spans,name)) if c.kind==0x81):
         pic=decoded.decode(c)
-        hashes.add(movie_hash(pic,*decoded.size))
+        if n<first: continue
+        if any(pic): hashes.add(movie_hash(pic,*decoded.size))
         count-=1
         if not count: break
     if not hashes: raise ValueError(f"no RGB proof in {name}")
@@ -212,56 +204,81 @@ def get_moves(spans):
     return moves
 
 
+def photograph_source(session,spans,name,clip,first,count,limit,room=None):
+    if not session.screenshots: return
+    proof=clip_proofs(spans,clip,count,first)
+    for _ in range(limit):
+        session.step(flags=1)
+        if session.digest in proof and (room is None or session.state and session.state.room==room):
+            session.photo(name)
+            session.shots[name]["source_frame_sha256"]=session.digest
+            return
+    raise ValueError(f"missing screenshot of {clip} source frames {first}..{first+count-1}")
+
+
 def begin_game(session, spans, receipt, *, resume=None, ui=False):
-    session.until(lambda h:h.mode=="title", 1800, "title HUD did not render")
-    if session.state.second != 0 and resume is None:
-        raise ValueError(f"title clock already at {session.state.second}s; expected fixed seed 1")
+    if resume:
+        session.until(lambda h:h.mode=="start",1800,"disc 2 start screen did not render")
+    else:
+        # The port seeds its voice choices from elapsed title time. Press Start
+        # on the first authenticated logo field for the fixed four-voice route.
+        session.proof_box=LOGO
+        proof=clip_proofs(spans,"DPWORLDD.SGA",5)
+        for _ in range(1800):
+            session.step(flags=1)
+            if session.digest in proof: break
+        else: raise ValueError("opening logo did not render")
+        session.photo("01-logo")
+    first_press=session.field
     session.pulse(START)
+    if not resume:
+        session.proof_box=CINEMA
+        proof=clip_proofs(spans,"00000011.SGA",16)
+        for _ in range(180):
+            session.step(flags=1)
+            if session.state and session.state.mode=="play":
+                raise ValueError("pre-title Start skipped the briefing")
+            if session.digest in proof: break
+        else: raise ValueError("pre-title Start did not reach the source briefing")
+        # RE-1 opens the controller at tick 20 of the briefing.
+        while session.field<first_press+32: session.step()
+        session.pulse(START)
+    session.proof_box=CAMERA
     session.until(lambda h:h.mode=="play",300,"START did not enter gameplay")
     if resume:
         for attr in ("second","room","caught","possible","color"):
             if getattr(session.state,attr)!=resume[attr]:
                 raise ValueError(f"disc 2 restored incorrect {attr}: {session.state}")
+        session.photo("restored-game")
         return
-    if session.state.room!=8 or session.state.caught!=0 or session.state.color!=5:
+    if session.state.room!=5 or session.state.caught!=0 or session.state.color!=5:
         raise ValueError(f"unexpected opening HUD: {session.state}")
+    photograph_source(session,spans,"04-panel","NTSTILLA.SGA",30,1,150,room=5)
     if ui:
-        session.pulse(A)
-        session.until(lambda h:h.mode=="map",30,"map did not open")
-        packet=data(spans,"FLORPLAN.BIN")
-        size=struct.unpack_from(">H",packet,2)[0]
-        with tempfile.NamedTemporaryFile(dir=session.folder) as still:
-            still.write(packet[:size+4])
-            still.flush()
-            picture=subprocess.check_output(["nice","ffmpeg","-v","error","-f","sga","-i",still.name,
-                                             "-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","pipe:1"])
-        if len(picture)!=272*136*3: raise ValueError("invalid original floor plan")
-        digest=hashlib.sha256(picture.translate(COLOR555)).hexdigest()
-        for _ in range(15):
-            session.step(flags=32)
-            if session.digest==digest: break
-        else: raise ValueError("map scanout differs from original floor plan")
-        receipt["map_sha256"]=digest
-        session.select(2,5)
-        session.pulse(A)
-        session.until(lambda h:h.mode=="play" and h.room==2,30,"map did not close on chosen room")
-        session.step(flags=32)
-        if session.digest==digest: raise ValueError("floor plan still covers gameplay after closing map")
         session.pulse(START)
-        session.until(lambda h:h.mode=="pause",30,"pause prompt missing")
-        stopped=session.state
+        session.until(lambda h:h.mode=="pause",45,"pause map did not open")
+        before=session.state
+        receipt["map_sha256"]=hashlib.sha256(crop(session.display,*CAMERA)).hexdigest()
+        session.photo("05-floor-plan")
         for _ in range(145):
-            if session.step()!=stopped: raise ValueError("HUD clock or state changed during pause")
-        session.pulse(START)
-        session.until(lambda h:h.mode=="play",30,"START did not resume")
-        session.until(lambda h:h.second>stopped.second,150,"resumed clock did not advance")
+            if session.step()!=before: raise ValueError("HUD clock or state changed during pause")
+        session.select(2,5)
+        session.photo("06-camera-cursor")
+        session.pulse(A)
+        session.until(lambda h:h.mode=="play" and h.room==2,45,"A did not resume on chosen room")
+        session.until(lambda h:h.second>before.second,150,"resumed clock did not advance")
 
 
 def swap(session, receipt):
-    state=session.state
-    if not state or state.mode!="swap" or state.second!=BREAK//60:
-        raise ValueError(f"expected saved-checkpoint prompt at 13:26, got {state}")
-    receipt["checkpoint"]={k:getattr(state,k) for k in ("room","color","second","possible","caught")}
+    state=session.last_panel
+    if not state or session.state.mode!="remove" or not BREAK//60-1<=state.second<=BREAK//60:
+        raise ValueError(f"expected saved-checkpoint prompt at 13:26, last panel {state}")
+    session.photo("10-remove-disc")
+    session.pulse(START)
+    session.until(lambda h:h.mode=="swap",480,"disc 1 still mounted but insert-disc prompt missing")
+    session.photo("10-disc-prompt")
+    receipt["checkpoint"]={k:getattr(state,k) for k in ("room","color","possible","caught")}
+    receipt["checkpoint"]["second"]=BREAK//60
     session.step(flags=2|8)
     checkpoint=session.folder/"backup-out.srm"
     if checkpoint.stat().st_size!=32768 or not any(tag in checkpoint.read_bytes()
@@ -277,12 +294,12 @@ def swap(session, receipt):
 
 
 def wait_tick(session, tick, receipt):
-    remaining=max(600,tick-(session.state.second*60)+900)
+    remaining=max(600,tick-(session.last_panel.second*60)+900)
     for _ in range(remaining):
         h=session.state
-        if h and h.mode=="swap":
+        if h and h.mode=="remove":
             swap(session,receipt)
-        elif h and h.mode=="play":
+        elif h and h.mode in ("play","override","team"):
             if session.tick>=tick: return
             session.step()
         else:
@@ -374,19 +391,26 @@ def run_route(session,spans,moves,profile,receipt):
         if checkpoint and cut<BREAK: continue
         if profile=="miss" and trap and trap["subject"]=="Lisa":
             wait_tick(session,trap["close_tick"]+12,receipt)
-            before=0
+            before=session.tick
             for _ in range(2500):
-                if session.state and session.state.mode=="lost": break
+                if session.state is None: break
                 before=session.tick
+                if before>trap["failure_tick"]+15: break
                 session.step()
-            if session.state.mode!="lost" or abs(before-trap["failure_tick"])>5:
-                raise ValueError(f"Lisa failure should occur at tick {trap['failure_tick']}, observed {before}, {session.state}")
+            if abs(before-trap["failure_tick"])>5:
+                raise ValueError(f"Lisa failure expected at {trap['failure_tick']}, last panel tick {before}")
+            session.proof_box=CINEMA
             proof=clip_proofs(spans,"13100010.SGA")
             for _ in range(200):
                 session.step(flags=1)
                 if session.digest in proof: break
             else: raise ValueError("Lisa loss film missing from screen")
-            receipt.update(missed="Lisa",observed_loss_tick=before,loss_film="13100010.SGA")
+            session.photo("loss-film")
+            receipt.update(missed="Lisa",observed_loss_tick=before,loss_film="13100010.SGA",
+                           loss_film_sha256=session.digest)
+            session.until(lambda h:h.mode=="lost",4500,"disconnect prompt missing after Lisa loss film")
+            session.photo("disconnect")
+            receipt["disc1_credits"],_=first_credit(session,spans,True)
             check_words(session,spans,words)
             return
         wait_tick(session,max(0,cut-130),receipt)
@@ -421,6 +445,7 @@ def run_route(session,spans,moves,profile,receipt):
         wait_tick(session,trap["open_tick"]+8,receipt)
         session.until(lambda h:h.mode=="play" and h.room==room and h.red and h.color==color,
                       max(1,trap["close_tick"]-session.tick-4),f"no red meter in room {room} for {trap['filename']}")
+        session.photo("07-red-meter")
         pressed=session.tick
         session.pulse(B)
         score+=count
@@ -430,26 +455,46 @@ def run_route(session,spans,moves,profile,receipt):
         wait_tick(session,cut,receipt)
         for _ in range(95):
             session.step(flags=1)
-            if session.digest in proof and session.state and session.state.caught==score: break
+            if (session.digest in proof and session.state and session.state.room==room and
+                    session.state.caught==score): break
         else:
             raise ValueError(f"no {trap['filename']} capture with score {score} at tick {cut}; HUD {session.state}")
+        if session.screenshots:
+            name=f"room-{room}"
+            if name not in session.shots:
+                session.photo(name)
+                session.shots[name].update(source=trap["filename"],source_frame_sha256=session.digest)
+        session.photo("08-capture")
+        if color!=5: session.photo("09-access-code")
         evidence.append({"move":"trap","room":room,"press_tick":pressed,"open_tick":trap["open_tick"],
                          "cut_tick":cut,"branch":trap["filename"],"scanout_sha256":session.digest,"caught":score})
-        if profile=="smoke" and len(evidence)==3: return
+        if profile=="smoke" and len(evidence)==3:
+            # Use the real C/B controls after the successful route. The wrong
+            # code must display the original DENIED tiles and leave score intact.
+            wait_tick(session,pressed+110,receipt)
+            session.select(room,0)
+            session.pulse(B)
+            session.until(lambda h:h.color==-2 and h.caught==score,150,"wrong code did not show DENIED")
+            session.photo("access-denied")
+            receipt["access_denied_field"]=session.field
+            return
         if profile=="restore" and len(evidence)>=2 and cut>50160:
             check_words(session,spans,words)
             return
     if profile!="perfect": raise ValueError(f"route did not reach required {profile} stop")
     if len(evidence)!=83 or score!=95: raise ValueError("incomplete perfect route")
+    photograph_source(session,spans,"11-good-ending","25381671.SGA",60,8,360,room=7)
     for _ in range(2200):
-        if session.state and session.state.mode=="won": break
+        if session.state is None: break
         session.step()
-    if session.state.mode!="won" or session.state.caught!=95 or session.state.possible!=95:
-        raise ValueError(f"missing good ending at 95/95: {session.state}")
+    else: raise ValueError("good ending did not start")
+    panel=session.last_panel
+    if (panel.caught,panel.possible)!=(95,95):
+        raise ValueError(f"final visible score expected 95/95: {panel}")
     check_words(session,spans,words)
-    receipt["score"]=[session.state.caught,session.state.possible]
-    receipt["ending"]="MISSION COMPLETE"
+    receipt["score"]=[panel.caught,panel.possible]
     receipt["credits"]=verify_credits(session,spans)
+    receipt["ending"]="good"
 
 
 def credit_hashes(spans,name,low,high,work):
@@ -469,64 +514,135 @@ def credit_hashes(spans,name,low,high,work):
     return {movie_hash(output[i:i+size],168,104) for i in range(0,len(output),size)}
 
 
+def first_credit(session,spans,disconnected):
+    shutdown=session.field
+    session.proof_box=CINEMA
+    proof=clip_proofs(spans,"26000010.SGA",50)
+    observed={}
+    for offset in range(1,600):
+        # A Start press during shutdown must leave the timer running.
+        session.step(START if offset==220 else 0,flags=1)
+        if disconnected and offset<375 and (not session.state or session.state.mode!="lost"):
+            raise ValueError(f"disconnect ended after just {offset} fields")
+        if session.digest in proof:
+            if offset<380: raise ValueError(f"credits visible after only {offset} shutdown fields")
+            observed.setdefault(session.digest,session.field)
+        if len(observed)==3: break
+    else: raise ValueError("first three original credit pictures missing after 384-field shutdown")
+    session.photo("loss-credits" if disconnected else "closing-cast")
+    return observed,shutdown+384
+
+
 def verify_credits(session,spans):
-    origin=session.field
-    clips=(("26000010.SGA",93600,clip_proofs(spans,"26000010.SGA",50)),
-           ("28101210.SGA",101424,credit_hashes(spans,"28101210.SGA",8,60,session.folder)),
+    first,origin=first_credit(session,spans,False)
+    clips=(("28101210.SGA",101424,credit_hashes(spans,"28101210.SGA",8,60,session.folder)),
+           ("28202610.SGA",102052,credit_hashes(spans,"28202610.SGA",8,60,session.folder)),
            ("28371410.SGA",103048,credit_hashes(spans,"28371410.SGA",8,60,session.folder)))
-    captures={}
+    captures={"26000010.SGA":first}
     for name,start,proof in clips:
+        session.proof_box=CREDITS
         while session.field < origin+start-93600:
             session.step()
         observed={}
         for _ in range(350):
             session.step(flags=1)
-            if session.state is None or session.state.mode!="won":
-                raise ValueError(f"good-ending HUD lost during {name}")
+            if session.state: raise ValueError(f"game HUD covers credits during {name}")
             if session.digest in proof: observed.setdefault(session.digest,session.field)
             if len(observed)>=3: break
         if len(observed)<3:
             raise ValueError(f"{name}: fewer than three distinct source credit frames rendered")
+        session.photo("12-credits" if start==101424 else f"credits-{name[:8]}")
         captures[name]=observed
     while session.field < origin+108948-93600+90:
         session.step()
+    session.until(lambda h:h.mode=="start",300,"missing final Start prompt")
+    session.proof_box=(0,0,320,224)
     stable=set()
     for _ in range(60):
         session.step(flags=1)
         stable.add(session.digest)
-        if not session.state or session.state.mode!="won": raise ValueError("end-of-credits HUD unstable")
+        if not session.state or session.state.mode!="start": raise ValueError("end-of-credits HUD unstable")
     if len(stable)!=1: raise ValueError("end-of-credits raster did not settle")
+    session.photo("13-final-screen")
     session.pulse(START)
-    session.until(lambda h:h.mode=="title",120,"ending did not return to title after credits")
+    session.pulse(START)
+    session.until(lambda h:h.mode=="play" and h.second==BREAK//60,450,"ending did not return through title to disc 2")
     return {"clips":captures,"final_stable_body_sha256":stable.pop()}
 
 
 def verify_opening(s,spans,receipt):
-    s.until(lambda h:h.mode=="title",1800,"opening HUD missing")
     pictures={}
-    for name,limit in (("DPWORLDD.SGA",350),("00000011.SGA",600)):
-        proof=clip_proofs(spans,name,60)
+    sequence=(("DPWORLDD.SGA",LOGO,1800,"01-logo"),("59392800.SGA",CINEMA,700,"02-title"),
+              ("00000011.SGA",CINEMA,2200,"03-cast-card"))
+    for name,box,limit,photo in sequence:
+        proof=clip_proofs(spans,name,90)
+        s.proof_box=box
         seen={}
         for _ in range(limit):
             s.step(flags=1)
-            if s.state and s.state.mode=="title" and s.digest in proof:
+            if s.digest in proof and s.state is None:
                 seen.setdefault(s.digest,s.field)
                 if len(seen)==5: break
         else: raise ValueError(f"failed to display original title sequence {name}")
+        if name=="DPWORLDD.SGA": photograph_source(s,spans,photo,name,64,5,350)
+        elif name=="59392800.SGA": photograph_source(s,spans,photo,name,300,8,1600)
+        else: s.photo(photo)
         pictures[name]=seen
-    s.pulse(START)
-    s.until(lambda h:h.mode=="play" and h.room==8,180,"briefing could not be skipped")
+    # The NT.BIN timeline begins in the briefing. Eight seconds of the film
+    # must also advance the panel clock when the player takes the controls.
+    for _ in range(480):
+        s.step()
+        if s.state: raise ValueError("briefing returned to the panel before player input")
+    s.pulse(A)
+    s.until(lambda h:h.mode=="play" and h.room==5,180,"briefing could not be skipped with A")
+    if not 8<=s.state.second<=10:
+        raise ValueError(f"briefing time did not carry into the driveway: {s.state}")
+    receipt["briefing_skip_clock_seconds"]=s.state.second
+    s.proof_box=CAMERA
+    photograph_source(s,spans,"04-panel","NTSTILLA.SGA",30,1,150,room=5)
     receipt["opening_pictures"]=pictures
 
 
-def execute(cues,profile,folder,receipt):
+def sound_route(s,spans,moves,receipt):
+    begin_game(s,spans,receipt)
+    s.voice=True
+    windows={}
+    def hold(name,fields):
+        first=s.field+1
+        for _ in range(fields): s.step()
+        windows[name]=(first,s.field,s.state.room)
+    hold("FROG2",190)
+    s.select(9,5)
+    hold("CRICK2",190)
+    first=s.field+1
+    s.pulse(C)
+    for _ in range(18): s.step()
+    windows["CHANGE"]=(first,s.field,s.state.room)
+    first=s.field+1
+    s.pulse(B)
+    s.until(lambda h:h.color==-2,45,"wrong code lacked DENIED artwork")
+    for _ in range(45): s.step()
+    windows["DENIED"]=(first,s.field,s.state.room)
+    s.select(2,5)
+    cut=next(t for t,room,_,trap in moves if room==2 and trap)
+    wait_tick(s,cut-18,receipt)
+    first=s.field+1
+    wait_tick(s,cut+45,receipt)
+    windows["MISS"]=(first,s.field,s.state.room)
+    s.voice=False
+    s.finish()
+    receipt["samples"]=verify_sounds(s.folder/"voices.raw",windows,lambda n:data(spans,n))
+    receipt["pcm_sha256"]=sha(s.folder/"voices.raw")
+
+
+def execute(cues,profile,folder,receipt,screenshots=False):
     core_dir=ROOT/".deps/beetle-saturn"
     header=core_dir/"libretro-common/include/libretro.h"
     core=core_dir/"mednafen_saturn_libretro.dylib"
     source=ROOT/"tools/emulator_test.c"
     bios=ROOT/"assets/private/mpr-17933.bin"
     host=folder/"host"
-    receipt["inputs"]={p.name:sha(p) for p in (core,header,bios,source,Path(__file__),ROOT/"tools/timeline.py")}
+    receipt["inputs"]={p.name:sha(p) for p in (core,header,bios,source,Path(__file__),Path(__file__).with_name("qa_panel.py"),Path(__file__).with_name("qa_sounds.py"),ROOT/"tools/timeline.py")}
     receipt["saturn_discs"]=[{"cue":sha(c),"bin":sha(track_file(c))} for c in cues]
     subprocess.run(["nice","cc","-std=gnu11","-O2","-Werror","-Wall","-Wextra","-I",header.parent,
                     source,"-o",host],check=True,env={**os.environ,"TMPDIR":str(folder)})
@@ -538,18 +654,35 @@ def execute(cues,profile,folder,receipt):
             owned.append(paths[0])
         spans,receipt["source_tracks"]=original_m4(stack,owned)
         moves=get_moves(spans)
+        panel=Panel(data(spans,"NT.BIN"),data(spans,"CTLPANEL.BIN"),data(spans,"FLORPLAN.BIN"))
         playlist=folder/"game.m3u"
         playlist.write_text("".join(f"{cue}\n" for cue in cues))
-        s=Session(host,playlist,folder/"run",core,bios)
+        s=Session(host,playlist,folder/"run",core,bios,panel,screenshots=screenshots)
         stack.callback(s.close)
+        if screenshots: receipt["screenshots"] = s.shots
+        if profile=="sounds":
+            sound_route(s,spans,moves,receipt)
+            return
         if profile=="opening":
             verify_opening(s,spans,receipt)
             s.finish()
-            empty=Session(host,cues[1],folder/"empty-backup",core,bios)
+            if screenshots:
+                briefing=Session(host,playlist,folder/"spoken-briefing",core,bios,panel,screenshots=True)
+                stack.callback(briefing.close)
+                receipt["spoken_briefing_screenshots"]=briefing.shots
+                briefing.proof_box=LOGO
+                photograph_source(briefing,spans,"logo-before-briefing","DPWORLDD.SGA",0,5,1800)
+                briefing.pulse(START)
+                briefing.proof_box=CINEMA
+                photograph_source(briefing,spans,"03-briefing","00000011.SGA",525,8,2400)
+                briefing.finish()
+            empty=Session(host,cues[1],folder/"empty-backup",core,bios,panel,screenshots=screenshots)
             stack.callback(empty.close)
-            empty.until(lambda h:h.mode=="title",1800,"disc 2 title missing")
+            if screenshots: receipt["disc2_screenshots"] = empty.shots
+            empty.until(lambda h:h.mode=="start",1800,"disc 2 title missing")
             empty.pulse(START)
             empty.until(lambda h:h.mode=="no-checkpoint",300,"missing disc 2 checkpoint warning")
+            empty.photo("14-cold-disc-2")
             receipt["empty_backup_warning_field"]=empty.field
             empty.finish()
             return
@@ -558,8 +691,9 @@ def execute(cues,profile,folder,receipt):
         receipt["input_trace_sha256"]=sha(s.folder/"inputs.tsv")
         if profile=="perfect":
             restored={"checkpoint":receipt["checkpoint"]}
-            cold=Session(host,cues[1],folder/"cold-boot",core,bios,s.folder/"backup-out.srm")
+            cold=Session(host,cues[1],folder/"cold-boot",core,bios,panel,s.folder/"backup-out.srm",screenshots=screenshots)
             stack.callback(cold.close)
+            if screenshots: restored["screenshots"] = cold.shots
             run_route(cold,spans,moves,"restore",restored)
             cold.finish()
             receipt["cold_boot"]=restored
@@ -567,9 +701,10 @@ def execute(cues,profile,folder,receipt):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile",choices=("opening","smoke","miss","perfect"))
+    parser.add_argument("profile",choices=("opening","smoke","miss","perfect","sounds"))
     parser.add_argument("--cue",type=Path,required=True)
     parser.add_argument("--disc2",type=Path,required=True)
+    parser.add_argument("--screenshots",action="store_true",help="save named 320x224 PPM frames in the receipt folder")
     args=parser.parse_args()
     qa=ROOT/"build/qa"
     qa.mkdir(parents=True,exist_ok=True)
@@ -579,11 +714,12 @@ def main():
         folder=Path(tempfile.mkdtemp(prefix=f"game-{args.profile}-",dir=qa))
         receipt={"evidence":"emulator","profile":args.profile}
         try:
-            execute([args.cue.resolve(),args.disc2.resolve()],args.profile,folder,receipt)
+            execute([args.cue.resolve(),args.disc2.resolve()],args.profile,folder,receipt,args.screenshots)
         except (OSError,ValueError,EOFError,subprocess.SubprocessError) as err:
             receipt["result"]=f"FAIL: {args.profile} game route: {err}"
         else:
-            receipt["result"]={"opening":"PASS: original logo and briefing played and empty disc-two backup prompted for disc one",
+            receipt["result"]={"sounds":"PASS: CHANGE, DENIED, MISS and both camera ambience loops matched their original PCM",
+                               "opening":"PASS: original logo and briefing played and empty disc-two backup prompted for disc one",
                                "smoke":"PASS: map, pause and first three traps in the Saturn emulator",
                                "miss":"PASS: missing Lisa triggered the source-timed loss film in the Saturn emulator",
                                "perfect":"PASS: 83 moves reached the good ending at 95/95 and restored the disc-break save after a cold boot"}[args.profile]

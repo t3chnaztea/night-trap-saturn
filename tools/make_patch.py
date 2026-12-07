@@ -27,9 +27,16 @@ def layout(path, sources):
                 continue
             if name in {'0.BIN', 'ROOMS.TBL', 'RULES.TBL', 'GAME.TBL'}:
                 continue
-            if (not name.endswith('.SGA') and name != 'FLORPLAN.BIN') or name not in sources:
+            if name == 'UIDATA.BIN':
+                number, disc, (source, length) = sources['NT.BIN']
+                if length != 0xA000:
+                    raise ValueError('Unexpected UI data bank')
+                source += 0x7800 // 2048
+                length -= 0x7800
+            elif (not name.endswith('.SGA') and name not in ('FLORPLAN.BIN', 'CTLPANEL.BIN')) or name not in sources:
                 raise ValueError(f'Unclassified output file {name}')
-            number, disc, (source, length) = sources[name]
+            else:
+                number, disc, (source, length) = sources[name]
             count = (size + 2047) // 2048
             if length != size or target.read(lba, count * 2048) != disc.read(source, count * 2048):
                 raise ValueError(f'Original clip mismatch for {name}')
