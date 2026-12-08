@@ -12,7 +12,7 @@ Night Trap was my favorite game as a kid. So when a Redditor who'd seen my other
 
 Why Saturn? The 32X edition needs a Genesis, a Sega CD and a 32X, all working. I don't own a working 32X. I do own a working Saturn. A Saturn and a SAROO also cost a lot less than that three-console stack.
 
-It's a native Saturn player for the US Sega CD 32X edition. Your two discs supply the footage and the voices. The Saturn runs the cameras, the access codes and the traps. All eight rooms run on one clock. Duck out of a conversation, come back, and you hear what they're saying now.
+It's a native Saturn player for the US Sega CD 32X edition. Your two discs supply the footage and the voices.
 
 [**Build both Saturn discs in your browser**](https://t3chnaztea.github.io/night-trap-saturn/) · [Download the RC1 patcher ZIP](https://github.com/t3chnaztea/night-trap-saturn/releases/download/v0.1.0-rc1/night-trap-saturn-patcher.zip)
 
@@ -23,7 +23,7 @@ It's a native Saturn player for the US Sega CD 32X edition. Your two discs suppl
   <a href="docs/media/gameplay.mp4"><img src="docs/media/gameplay.gif" width="400" alt="The entryway camera, then a switch to the living room, where a trap catches an Auger and the count goes from 25 to 26"></a>
 </p>
 
-*RC1 in Beetle Saturn.* Listen for "red" in the entryway. At 0:17 the living room trap takes my catch count from 25 to 26. [Watch the 21-second clip with sound](docs/media/gameplay.mp4).
+*RC2 in Beetle Saturn.* Listen for "red" in the entryway. At 0:17 the living room trap takes my catch count from 25 to 26. [Watch the 21-second clip with sound](docs/media/gameplay.mp4).
 
 ## Who's behind this
 
@@ -35,7 +35,7 @@ It's free, for the community. If a few more people end up playing Night Trap, ev
 
 ## Controls
 
-These are the RC1 controls shown in the clip.
+These are the RC1 controls.
 
 | Saturn pad | What it does |
 | --- | --- |
@@ -45,11 +45,9 @@ These are the RC1 controls shown in the clip.
 | C | Cycle the access code to the color you heard |
 | Start | Skip the briefing, pause or resume |
 
-In the source build, the D-pad moves the green cursor. A tunes that camera. Start opens the floor plan and pauses the clock. B fires when the indicator turns red. C changes the code.
-
 ## Build your discs
 
-You need both discs of **Night Trap (USA) (Sega CD 32X) (RE-1)**. Put each disc's CUE and BIN files in its own folder. The patcher rejects anything else before it writes a file. The patcher ships no game footage or audio. It all comes from your copies. Don't own it? The [25th Anniversary Edition](https://store.steampowered.com/app/643620/) is on Steam.
+You need both discs of **Night Trap (USA) (Sega CD 32X) (RE-1)**. Put each disc's CUE and BIN files in its own folder. The patcher ships no game footage or audio. It all comes from your copies.
 
 1. Open the [browser patcher](https://t3chnaztea.github.io/night-trap-saturn/). Pick the Disc 1 and Disc 2 folders.
 2. Click **Build Saturn discs**. Your files stay in your browser.
@@ -106,7 +104,7 @@ All of this is RC1 in Beetle Saturn. My route follows [Christopher Hopkins's Nig
 
 ## Known issues
 
-- RC1 works on a Saturn with SAROO. I don't have the console model or firmware from that test.
+- RC1 works on a Saturn with SAROO.
 - The SD card swap at 13:26 is only proven as a tray swap in the emulator. If it fails on your console, boot disc 2.
 - Only the US 32X RE-1 discs work. Other releases get rejected.
 - The browser patcher is only tested in desktop Chrome.
