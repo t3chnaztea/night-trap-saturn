@@ -111,7 +111,7 @@ All of this is RC1 in Beetle Saturn. My route follows [Christopher Hopkins's Nig
 - A player got a red screen in SSF. I checked both RC1 images. I don't have the SSF build or the cause yet.
 - MiSTer and burned CD-Rs are untested.
 
-If you test it on another console, open an issue with your Saturn model, SAROO firmware and what you saw.
+Playtesting on a real Saturn is the most valuable thing you can do for this port. A phone photo of the screen helps a lot. [How to send a playtest](CONTRIBUTING.md).
 
 ## License
 

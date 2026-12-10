@@ -1,0 +1,96 @@
+name: Playtest report
+description: You played a build on a real Saturn. Good results count as much as bad ones.
+title: "[Playtest] <version> on <console>: <works / problems>"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Playtesting on real hardware is the most valuable thing you can do for this port. Thank you.
+        **Don't attach or link disc images, BIN or CUE files, BIOS files or save states.** Photos and videos of the screen are fine.
+
+  - type: input
+    id: version
+    attributes:
+      label: Build version
+      placeholder: "v0.1.0-rc1"
+    validations:
+      required: true
+
+  - type: input
+    id: console
+    attributes:
+      label: Saturn model and region
+      placeholder: "Model 1, North America (MK-80000)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: loader
+    attributes:
+      label: How did you load it?
+      options:
+        - SAROO
+        - Other ODE (name it below)
+        - Burned CD-R
+        - MiSTer
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: ODE name and firmware version
+      description: Write "n/a" for a burned CD-R.
+    validations:
+      required: true
+
+  - type: input
+    id: emulator
+    attributes:
+      label: Emulator and version, if you tried one too
+      placeholder: "Beetle Saturn, RetroArch 1.x"
+
+  - type: input
+    id: video
+    attributes:
+      label: Video connection and display
+      placeholder: "Composite into a CRT"
+
+  - type: textarea
+    id: tested
+    attributes:
+      label: What you played
+      description: How far you got, the disc 2 swap, which ending.
+    validations:
+      required: true
+
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: Write "everything worked" if it did. Otherwise, what you saw and heard.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to get there
+      placeholder: |
+        1. Cold boot disc 1.
+        2. Skip the briefing, switch to the kitchen.
+        3. ...
+
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots, photos or video
+      description: A phone photo of the screen helps a lot. Drag it in here.
+
+  - type: checkboxes
+    id: no_game_data
+    attributes:
+      label: Confirmation
+      options:
+        - label: I didn't attach or link disc images, BIOS files or game data.
+          required: true
