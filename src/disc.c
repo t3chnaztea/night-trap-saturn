@@ -9,6 +9,55 @@ static uint32_t little32(const uint8_t *p)
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+/* Read sector data through the 32-bit CD-block data port, the path retail
+ * software uses. Yaul reads the 16-bit register at 0x25890000. SAROO and
+ * Beetle return sector data there, but Yabause returns zeros, which leaves
+ * disc_mount() without a volume descriptor (red screen). */
+#define CD_HIRQ (*(volatile uint16_t *)0x25890008UL)
+#define CD_DATA (*(volatile uint32_t *)0x25818000UL)
+
+static int transfer(uint8_t *buffer, uint32_t length)
+{
+    uint32_t sectors = (length + 2047) / 2048;
+    if (cd_block_cmd_sector_data_get_delete(0, 0, sectors))
+        return -1;
+    unsigned wait = 0;
+    while (!(CD_HIRQ & 0x0002)) /* DRDY */
+        if (++wait == 0x240000)
+            return -1;
+    bool aligned = !((uintptr_t)buffer & 3);
+    for (uint32_t done = 0; done < length; done += 4) {
+        uint32_t word = CD_DATA;
+        if (aligned && length - done >= 4) {
+            *(uint32_t *)(buffer + done) = word;
+            continue;
+        }
+        for (unsigned i = 0; i < 4 && done + i < length; ++i)
+            buffer[done + i] = (uint8_t)(word >> (24 - 8 * i));
+    }
+    return cd_block_cmd_data_transfer_end() ? -1 : 0;
+}
+
+/* Yaul's cd_block_sectors_read with the 32-bit transfer above. */
+int disc_sectors_read(uint32_t fad, void *buffer, uint32_t length)
+{
+    uint8_t *out = buffer;
+    uint32_t sectors = (length + 2047) / 2048;
+    if (cd_block_cmd_selector_reset(0, 0) || cd_block_cmd_cd_dev_connection_set(0) ||
+        cd_block_cmd_disk_play(0, fad, sectors))
+        return -1;
+    while (length) {
+        uint32_t ready;
+        while (!(ready = cd_block_cmd_sector_number_get(0))) {}
+        uint32_t bytes = ready * 2048 < length ? ready * 2048 : length;
+        if (transfer(out, bytes))
+            return -1;
+        out += bytes;
+        length -= bytes;
+    }
+    return 0;
+}
+
 enum { MAX_FILES = 512 };
 static struct {
     char name[13];
@@ -36,14 +85,14 @@ static bool disc_ready(void)
 bool disc_mount(void)
 {
     uint8_t *block = (uint8_t *)sector;
-    if (cd_block_init() || !disc_ready() || cd_block_sectors_read(166, block, sizeof sector) ||
+    if (cd_block_init() || !disc_ready() || disc_sectors_read(166, block, sizeof sector) ||
         block[0] != 1 || memcmp(block + 1, "CD001", 5))
         return false;
     uint32_t root = 150 + little32(block + 158);
     uint32_t remaining = little32(block + 166);
     entry_count = 0;
     while (remaining) {
-        if (cd_block_sectors_read(root++, block, sizeof sector))
+        if (disc_sectors_read(root++, block, sizeof sector))
             return false;
         unsigned limit = remaining < sizeof sector ? remaining : sizeof sector;
         for (unsigned i = 0; i < limit && block[i]; i += block[i]) {
@@ -98,7 +147,7 @@ int disc_read_ready(uint8_t *buffer, unsigned sectors)
 {
     if (cd_block_cmd_sector_number_get(0) < (int)sectors)
         return 0;
-    return cd_block_transfer_data(0, 0, buffer, sectors * 2048) ? -1 : 1;
+    return transfer(buffer, sectors * 2048) ? -1 : 1;
 }
 
 void disc_close(void)

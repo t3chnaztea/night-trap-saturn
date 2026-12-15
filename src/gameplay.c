@@ -56,7 +56,7 @@ static bool load_game(void)
         return false;
     const disc_file_t *f = disc_find("GAME.TBL");
     if (!f || f->bytes < 16 || f->bytes > sizeof table ||
-        cd_block_sectors_read(f->fad, table, f->bytes) || memcmp(table, "NTG1", 4))
+        disc_sectors_read(f->fad, table, f->bytes) || memcmp(table, "NTG1", 4))
         return false;
     num_traps = be16(table+4); num_segments = be16(table+6); num_events = be16(table+8);
     disc = be16(table+10);

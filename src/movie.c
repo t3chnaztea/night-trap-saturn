@@ -231,7 +231,7 @@ static bool load_sample(const disc_file_t *file, unsigned address, unsigned capa
     volatile uint16_t *wave=(volatile uint16_t *)(0x25a00000UL+address);
     unsigned high=0;
     if (!file || !file->bytes || file->bytes>sizeof raw ||
-        cd_block_sectors_read(file->fad,raw,file->bytes))
+        disc_sectors_read(file->fad,raw,file->bytes))
         return false;
     unsigned pos=0, count=0, rate=0;
     while (pos+4<=file->bytes && raw[pos]==0xa1) {

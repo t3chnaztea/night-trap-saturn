@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: Build version
-      placeholder: "v0.1.0-rc1"
+      placeholder: "v0.1.0"
     validations:
       required: true
 

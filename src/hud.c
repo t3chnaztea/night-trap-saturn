@@ -38,7 +38,7 @@ bool hud_load_map(void)
     static uint8_t data[20480] __aligned(4);
     const disc_file_t *file=disc_find("FLORPLAN.BIN");
     if (!file || file->bytes!=sizeof data ||
-        cd_block_sectors_read(file->fad,data,sizeof data) || data[0]!=0xc1)
+        disc_sectors_read(file->fad,data,sizeof data) || data[0]!=0xc1)
         return false;
     unsigned length=(unsigned)data[2]*256+data[3];
     if (length>sizeof data-4 ||

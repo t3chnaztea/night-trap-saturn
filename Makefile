@@ -13,7 +13,7 @@ IMAGE_DIRECTORY:= build/m1-cd
 AUDIO_TRACKS_DIRECTORY:= build/m1-audio
 
 IP_VERSION:= V0.001
-IP_RELEASE_DATE:= 20261205
+IP_RELEASE_DATE:= 20261215
 IP_AREAS:= JTUBKAEL
 IP_PERIPHERALS:= J
 IP_TITLE:= NIGHT TRAP M1
@@ -38,7 +38,7 @@ ifneq ($(filter m5 m6,$(MILESTONE)),)
 SH_SRCS+= src/gameplay.c src/hud.c src/ui_assets.c src/backup.c
 SH_CFLAGS+= -DNIGHT_TRAP_GAME
 IP_TITLE:= NIGHT TRAP
-IP_VERSION:= $(if $(filter m5,$(MILESTONE)),V0.005,V0.006)
+IP_VERSION:= $(if $(filter m5,$(MILESTONE)),V0.005,V0.007)
 endif
 endif
 endif

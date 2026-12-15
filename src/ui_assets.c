@@ -18,7 +18,7 @@ bool ui_assets_load_panel(uint16_t *pixels, unsigned stride)
     static uint8_t data[38912] __aligned(4);
     const disc_file_t *file = disc_find("CTLPANEL.BIN");
     if (!pixels || stride < 320 || !file || file->bytes != sizeof data ||
-        cd_block_sectors_read(file->fad, data, sizeof data) != 0 ||
+        disc_sectors_read(file->fad, data, sizeof data) != 0 ||
         data[0] != 0xc1)
         return false;
     unsigned length = (unsigned)data[2] * 256 + data[3];
@@ -50,7 +50,7 @@ bool ui_assets_load_panel(uint16_t *pixels, unsigned stride)
     }
     file = disc_find("UIDATA.BIN");
     return file && file->bytes == sizeof tables &&
-        cd_block_sectors_read(file->fad, tables, sizeof tables) == 0;
+        disc_sectors_read(file->fad, tables, sizeof tables) == 0;
 }
 
 bool ui_assets_decode_map(uint16_t *pixels, uint8_t *packet, unsigned length)

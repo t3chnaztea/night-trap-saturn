@@ -22,7 +22,7 @@ static bool load_table(void)
 {
     const disc_file_t *file = disc_find("ROOMS.TBL");
     if (!file || file->bytes < 8 || file->bytes > sizeof table ||
-        cd_block_sectors_read(file->fad, table, file->bytes) || memcmp(table, "NTR1", 4))
+        disc_sectors_read(file->fad, table, file->bytes) || memcmp(table, "NTR1", 4))
         return false;
     count = be16(table + 4);
     mask = be16(table + 6);
