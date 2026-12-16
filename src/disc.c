@@ -38,13 +38,25 @@ static int transfer(uint8_t *buffer, uint32_t length)
     return cd_block_cmd_data_transfer_end() ? -1 : 0;
 }
 
+/* Start reading sectors fad..fad+sectors-1 into buffer 0. After a selector
+ * reset the drive can still deliver a sector or two from its old position
+ * before the new seek starts, which would shift every five-sector packet.
+ * The FAD range filter drops any sector outside the request. */
+static bool play(uint32_t fad, uint32_t sectors)
+{
+    return !cd_block_cmd_selector_reset(0, 0) &&
+           !cd_block_cmd_filter_range_set(0, fad, sectors) &&
+           !cd_block_cmd_filter_mode_set(0x40, 0) &&
+           !cd_block_cmd_cd_dev_connection_set(0) &&
+           !cd_block_cmd_disk_play(0, fad, sectors);
+}
+
 /* Yaul's cd_block_sectors_read with the 32-bit transfer above. */
 int disc_sectors_read(uint32_t fad, void *buffer, uint32_t length)
 {
     uint8_t *out = buffer;
     uint32_t sectors = (length + 2047) / 2048;
-    if (cd_block_cmd_selector_reset(0, 0) || cd_block_cmd_cd_dev_connection_set(0) ||
-        cd_block_cmd_disk_play(0, fad, sectors))
+    if (!play(fad, sectors))
         return -1;
     while (length) {
         uint32_t ready;
@@ -56,6 +68,40 @@ int disc_sectors_read(uint32_t fad, void *buffer, uint32_t length)
         length -= bytes;
     }
     return 0;
+}
+
+int cd_block_cmd_sector_info_get(uint16_t sec_offset, uint8_t buffer_number, uint32_t *fad);
+
+static bool discard(unsigned sectors)
+{
+    if (cd_block_cmd_sector_data_delete(0, 0, sectors))
+        return false;
+    for (unsigned wait = 0; !(CD_HIRQ & 0x0080); ) /* EHST */
+        if (++wait == 0x240000)
+            return false;
+    return true;
+}
+
+/* Transfer sectors fad..fad+sectors-1 once they are buffered. A drive that
+ * lands past its target after an interrupted seek would shift every packet,
+ * so the first and last buffered sectors must carry the expected FADs.
+ * Returns 1 after a transfer, 0 while waiting, 2 when the drive skipped
+ * ahead and the caller must seek again, and -1 on a CD block error. */
+int disc_read_at(uint8_t *buffer, unsigned sectors, uint32_t fad)
+{
+    int ready = cd_block_cmd_sector_number_get(0);
+    uint32_t first, last;
+    if (ready <= 0 || cd_block_cmd_sector_info_get(0, 0, &first))
+        return 0;
+    if (first < fad)
+        return discard(fad - first < (unsigned)ready ? fad - first : (unsigned)ready) ? 0 : -1;
+    if (first > fad)
+        return 2;
+    if (ready < (int)sectors || cd_block_cmd_sector_info_get(sectors - 1, 0, &last))
+        return 0;
+    if (last != fad + sectors - 1)
+        return 2;
+    return transfer(buffer, sectors * 2048) ? -1 : 1;
 }
 
 enum { MAX_FILES = 512 };
@@ -127,9 +173,7 @@ const disc_file_t *disc_find(const char *name)
 bool disc_seek(const disc_file_t *file, unsigned sector_offset)
 {
     unsigned sectors = (file->bytes + 2047) / 2048;
-    return sector_offset < sectors && !cd_block_cmd_selector_reset(0, 0) &&
-           !cd_block_cmd_cd_dev_connection_set(0) &&
-           !cd_block_cmd_disk_play(0, file->fad + sector_offset, sectors - sector_offset);
+    return sector_offset < sectors && play(file->fad + sector_offset, sectors - sector_offset);
 }
 
 bool disc_open(const char *name, uint32_t *bytes)

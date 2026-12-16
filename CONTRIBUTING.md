@@ -22,7 +22,7 @@ A run where everything works is a useful report too.
 - How you loaded it: SAROO or another ODE, with its firmware version, or a burned CD-R.
 - Burned disc or image file.
 - Emulator and version, if you tried one too.
-- Build version, like `v0.1.0`.
+- Build version, like `v0.1.1`.
 - Video connection and display, like composite into a CRT or RGB into an upscaler.
 - What happened.
 - The steps to get there.

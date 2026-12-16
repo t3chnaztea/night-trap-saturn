@@ -13,7 +13,8 @@ struct frame {
     int8_t pcm[SAMPLES];
 };
 static struct frame frames[QUEUE];
-static uint8_t packet[PACKET_BYTES] __aligned(4), audio[1280];
+static const uint8_t *packet;
+static uint8_t audio[1280];
 static uint16_t picture[HEIGHT][STRIDE] __aligned(16), palette[256];
 static unsigned source_first, timeline_start, next_read, next_decode, limit;
 static bool stream_open, still, audio_primed, linear;
@@ -23,6 +24,102 @@ static volatile unsigned visible_page, due;
 #ifdef NIGHT_TRAP_GAME
 static volatile unsigned audio_fields, last_picture;
 #endif
+
+/* A real 2x drive needs 300 ms or more for a seek. Low work RAM holds a
+ * read-ahead ring for the clip on screen, the head of the next trap clip
+ * and recent room stills, so a trap cut plays without waiting for a seek. */
+enum { RING = 40, AHEAD = 16, STILLS = 8, AHEAD_START = 180, AHEAD_EARLY = 72 };
+#define RING_RAM ((uint8_t *)LWRAM(0x60000))
+#define AHEAD_RAM (RING_RAM + RING * PACKET_BYTES)
+#define STILL_RAM (AHEAD_RAM + AHEAD * PACKET_BYTES)
+static const disc_file_t *main_file;
+static unsigned fetched;
+static enum { DRIVE_IDLE, DRIVE_MAIN, DRIVE_AHEAD } drive;
+static struct {
+    const disc_file_t *file;
+    unsigned first, count, at;
+    enum { AHEAD_NONE, AHEAD_WAIT, AHEAD_FILL, AHEAD_READY } state;
+    bool used;
+} ahead;
+static struct { const disc_file_t *file; unsigned packet, age; } stills[STILLS];
+static unsigned still_clock;
+
+static uint8_t *slot(unsigned index)
+{
+    if (ahead.used && index - ahead.first < ahead.count)
+        return AHEAD_RAM + (index - ahead.first) * PACKET_BYTES;
+    return RING_RAM + index % RING * PACKET_BYTES;
+}
+
+static unsigned buffered(void)
+{
+    unsigned base = next_read;
+    if (ahead.used && base < ahead.first + ahead.count)
+        base = ahead.first + ahead.count;
+    return fetched - base;
+}
+
+static void return_to_main(void)
+{
+    if (ahead.state == AHEAD_FILL)
+        ahead.state = AHEAD_READY;
+    drive = main_file && fetched < limit && disc_seek(main_file, fetched * SECTORS) ? DRIVE_MAIN : DRIVE_IDLE;
+}
+
+static int still_slot(const disc_file_t *file, unsigned index)
+{
+    for (unsigned i = 0; i < STILLS; ++i)
+        if (stills[i].file == file && stills[i].packet == index)
+            return (int)i;
+    return -1;
+}
+
+static void keep_still(const disc_file_t *file, unsigned index, const uint8_t *data)
+{
+    unsigned oldest = 0;
+    for (unsigned i = 0; i < STILLS; ++i) {
+        if (!stills[i].file) {
+            oldest = i;
+            break;
+        }
+        if (stills[i].age < stills[oldest].age)
+            oldest = i;
+    }
+    memcpy(STILL_RAM + oldest * PACKET_BYTES, data, PACKET_BYTES);
+    stills[oldest].file = file;
+    stills[oldest].packet = index;
+    stills[oldest].age = ++still_clock;
+}
+
+/* Move one packet from the CD block into RAM when it is ready. */
+static int pump(void)
+{
+    if (drive == DRIVE_AHEAD) {
+        if (ahead.count == AHEAD || ahead.first + ahead.count >= ahead.file->bytes / PACKET_BYTES) {
+            return_to_main();
+            return 0;
+        }
+        unsigned index = ahead.first + ahead.count;
+        int result = disc_read_at(AHEAD_RAM + ahead.count * PACKET_BYTES, SECTORS,
+                                  ahead.file->fad + index * SECTORS);
+        if (result == 2)
+            return disc_seek(ahead.file, index * SECTORS) ? 0 : -1;
+        if (result > 0)
+            ++ahead.count;
+        return result;
+    }
+    if (drive != DRIVE_MAIN || fetched >= limit || buffered() >= RING)
+        return 0;
+    int result = disc_read_at(slot(fetched), SECTORS, main_file->fad + fetched * SECTORS);
+    if (result == 2)
+        return disc_seek(main_file, fetched * SECTORS) ? 0 : -1;
+    if (result > 0) {
+        if (still && still_slot(main_file, fetched) < 0)
+            keep_still(main_file, fetched, slot(fetched));
+        ++fetched;
+    }
+    return result;
+}
 
 void movie_init(void)
 {
@@ -163,16 +260,38 @@ void movie_cancel(void)
     key_on = false;
     audio_primed = false;
     sound_rewind();
-    if (stream_open) {
+    if (drive != DRIVE_IDLE)
         disc_close();
-        stream_open = false;
-    }
+    drive = DRIVE_IDLE;
+    stream_open = false;
+    main_file = NULL;
+    ahead.state = AHEAD_NONE;
+    ahead.file = NULL;
+    ahead.used = false;
 }
 
 static bool enter(const disc_file_t *file, unsigned first, unsigned start,
                   unsigned stop, bool hold, unsigned now, bool sequential)
 {
-    movie_cancel();
+    /* A trap cut into the clip read ahead plays from RAM. */
+    unsigned want = first + (now - start) / 4;
+    bool reuse = file && !hold && !sequential && now >= start && file == ahead.file &&
+                 (ahead.state == AHEAD_READY || ahead.state == AHEAD_FILL) &&
+                 want >= ahead.first && want - ahead.first < ahead.count + (ahead.state == AHEAD_FILL);
+    if (reuse) {
+        bool streaming = drive == DRIVE_AHEAD;
+        if (streaming)
+            drive = DRIVE_IDLE;
+        unsigned keep_first = ahead.first, keep_count = ahead.count;
+        movie_cancel();
+        ahead.file = file;
+        ahead.first = keep_first;
+        ahead.count = keep_count;
+        ahead.state = AHEAD_READY;
+        ahead.used = true;
+        drive = streaming ? DRIVE_MAIN : DRIVE_IDLE;
+    } else
+        movie_cancel();
     linear=sequential;
     if (!file || file->bytes % PACKET_BYTES || first >= file->bytes / PACKET_BYTES)
         return false;
@@ -194,8 +313,60 @@ static bool enter(const disc_file_t *file, unsigned first, unsigned start,
     for (unsigned i = 0; i < 256; ++i)
         palette[i] = 0x8000;
     memset(picture, 0, sizeof picture);
+    main_file = file;
+    fetched = entry;
+    if (reuse) {
+        next_read = next_decode = want;
+        fetched = ahead.first + ahead.count;
+        stream_open = true;
+        if (drive == DRIVE_IDLE && fetched < limit)
+            return_to_main();
+        return true;
+    }
+    int cached = hold ? still_slot(file, entry) : -1;
+    if (cached >= 0) {
+        memcpy(slot(entry), STILL_RAM + (unsigned)cached * PACKET_BYTES, PACKET_BYTES);
+        stills[cached].age = ++still_clock;
+        fetched = entry + 1;
+        stream_open = true;
+        return true;
+    }
     stream_open = disc_seek(file, entry * SECTORS);
+    drive = stream_open ? DRIVE_MAIN : DRIVE_IDLE;
     return stream_open;
+}
+
+/* Ask for the head of the clip a trap would cut to at tick at. The drive
+ * leaves the clip on screen only when RAM covers the trip. */
+void movie_prefetch(const disc_file_t *file, unsigned first, unsigned start, unsigned at, unsigned now)
+{
+    if (ahead.used)
+        return;
+    if (file && (file->bytes % PACKET_BYTES || at < start || at <= now ||
+                 first + (at - start) / 4 >= file->bytes / PACKET_BYTES))
+        file = NULL;
+    unsigned entry = file ? first + (at - start) / 4 : 0;
+    if (file != ahead.file || entry != ahead.first || at != ahead.at) {
+        if (drive == DRIVE_AHEAD)
+            return_to_main();
+        ahead.file = file;
+        ahead.first = entry;
+        ahead.at = at;
+        ahead.count = 0;
+        ahead.state = file ? AHEAD_WAIT : AHEAD_NONE;
+    }
+    if (ahead.state != AHEAD_WAIT || at - now > AHEAD_START || linear)
+        return;
+    bool full = drive != DRIVE_MAIN || fetched >= limit || buffered() >= RING;
+    if (!full && at - now > AHEAD_EARLY)
+        return;
+    if (!disc_seek(file, entry * SECTORS)) {
+        ahead.state = AHEAD_NONE;
+        return_to_main();
+        return;
+    }
+    drive = DRIVE_AHEAD;
+    ahead.state = AHEAD_FILL;
 }
 
 bool movie_enter(const disc_file_t *file, unsigned first, unsigned start,
@@ -350,9 +521,9 @@ void movie_resume_voice(void)
 
 static int read_frame(void)
 {
-    int result = disc_read_ready(packet, SECTORS);
-    if (result <= 0)
-        return result;
+    if (next_read >= fetched)
+        return 0;
+    packet = slot(next_read);
     struct frame *f = &frames[next_read % QUEUE];
     unsigned cursor = 0, n;
     f->kind = packet[0];
@@ -377,6 +548,11 @@ static int read_frame(void)
     if (audio_primed)
         sound_append(f->pcm, SAMPLES);
     ++next_read;
+    if (ahead.used && next_read >= ahead.first + ahead.count) {
+        ahead.used = false;
+        ahead.file = NULL;
+        ahead.state = AHEAD_NONE;
+    }
     return 1;
 }
 
@@ -414,6 +590,8 @@ static bool prepare_frame(void)
 
 bool movie_service(unsigned now)
 {
+    if (pump() < 0)
+        return false;
     if (next_read < limit && next_read - next_decode < QUEUE && read_frame() < 0)
         return false;
     if (pending_page >= 0)

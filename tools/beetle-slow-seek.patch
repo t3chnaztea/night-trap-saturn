@@ -1,0 +1,25 @@
+diff --git a/mednafen/ss/cdb.c b/mednafen/ss/cdb.c
+index b84b0e4..516fa0d 100644
+--- a/mednafen/ss/cdb.c
++++ b/mednafen/ss/cdb.c
+@@ -2056,9 +2056,17 @@ static void Drive_Run(int64_t clocks)
+ 
+ 	 fad_delta = CurPosInfo.fad - CurSector;
+ 
+-	 seek_time = 12 * (44100 * 256) / 150;
+-	 seek_time += abs(fad_delta) * ((fad_delta < 0) ? 28 : 26);
+-	 seek_time += (fad_delta < 0 || fad_delta >= 150) ? (44100 * 256) / 150 : 0;
++	 /* Night Trap QA: model a real 2x drive (300 ms plus 700 ms per
++	  * 300,000 sectors), not Beetle's 80 ms short-hop seek. */
++	 {
++	  static int base_ms = -1, full_ms;
++	  if (base_ms < 0) {
++	   const char *b = getenv("NT_SEEK_BASE_MS"), *f = getenv("NT_SEEK_FULL_MS");
++	   base_ms = b ? atoi(b) : 300;
++	   full_ms = f ? atoi(f) : 700;
++	  }
++	  seek_time = (int32_t)((int64_t)(44100 * 256) * (base_ms + (int64_t)abs(fad_delta) * full_ms / 300000) / 1000);
++	 }
+ 
+ 	 CurPosInfo.status = STATUS_SEEK;
+ 	 DrivePhase = DRIVEPHASE_SEEK;

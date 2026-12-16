@@ -4,7 +4,7 @@
 
 # Night Trap for Sega Saturn
 
-![Release: v0.1.0](https://img.shields.io/badge/release-v0.1.0-2ea44f)
+![Release: v0.1.1](https://img.shields.io/badge/release-v0.1.1-2ea44f)
 ![Beetle Saturn: 95/95 Augers](https://img.shields.io/badge/Beetle%20Saturn-95%2F95%20Augers-2ea44f)
 ![Saturn with SAROO: working](https://img.shields.io/badge/Saturn%20with%20SAROO-working-2ea44f)
 
@@ -14,10 +14,10 @@ Why Saturn? The 32X edition needs a Genesis, a Sega CD and a 32X, all working. I
 
 It's a native Saturn player for the US Sega CD 32X edition. Your two discs supply the footage and the voices.
 
-[**Build both Saturn discs in your browser**](https://t3chnaztea.github.io/night-trap-saturn/) · [Download the v0.1.0 patcher ZIP](https://github.com/t3chnaztea/night-trap-saturn/releases/download/v0.1.0/night-trap-saturn-patcher.zip)
+[**Build both Saturn discs in your browser**](https://t3chnaztea.github.io/night-trap-saturn/) · [Download the v0.1.1 patcher ZIP](https://github.com/t3chnaztea/night-trap-saturn/releases/download/v0.1.1/night-trap-saturn-patcher.zip)
 
 > [!NOTE]
-> **Status:** v0.1.0 passed in Beetle Saturn. All 95 Augers caught, good ending reached. It also boots in Yaba Sanshiro, where RC1 and RC2 stopped on a red screen. A player confirmed RC1 works on a real Saturn with SAROO.
+> **Status:** v0.1.1 passed in Beetle Saturn. All 95 Augers caught, good ending reached. v0.1.0 boots and plays on a burned CD-R in a real Saturn. A player confirmed RC1 works on a real Saturn with SAROO.
 
 <p align="center">
   <a href="docs/media/gameplay.mp4"><img src="docs/media/gameplay.gif" width="400" alt="The entryway camera, then a switch to the living room, where a trap catches an Auger and the count goes from 25 to 26"></a>
@@ -58,7 +58,7 @@ You only get downloads if both finished images match the build I tested, byte fo
 <details>
 <summary>Command line or offline</summary>
 
-Unzip the [v0.1.0 patcher](https://github.com/t3chnaztea/night-trap-saturn/releases/tag/v0.1.0). From that folder, with Python 3.12 or later:
+Unzip the [v0.1.1 patcher](https://github.com/t3chnaztea/night-trap-saturn/releases/tag/v0.1.1). From that folder, with Python 3.12 or later:
 
 ```sh
 python3 tools/patcher.py "/path/to/disc1/game.cue" "/path/to/disc2/game.cue" output
@@ -108,7 +108,8 @@ All of this is RC1 in Beetle Saturn. My route follows [Christopher Hopkins's Nig
 - The SD card swap at 13:26 is only proven as a tray swap in the emulator. If it fails on your console, boot disc 2.
 - Only the US 32X RE-1 discs work. Other releases get rejected.
 - The browser patcher is only tested in desktop Chrome.
-- RC1 and RC2 stopped on a red screen on a burned CD-R, in SSF and in Yaba Sanshiro. They read the disc through a CD port that only SAROO and Beetle answer. v0.1.0 reads it the way retail games do and boots in Yaba Sanshiro. A burned CD-R test is pending.
+- RC1 and RC2 stopped on a red screen on a burned CD-R, in SSF and in Yaba Sanshiro. v0.1.0 fixed that, and a player confirmed it on a burned CD-R.
+- On a real 2x drive, v0.1.0 stalls for about half a second when a trap fires, while the drive seeks to the capture footage. v0.1.1 reads that footage ahead, so the cut plays from RAM. In an emulator with real-drive seek times the stall went from 34 frames to 2. A burned CD-R test is pending ([#2](https://github.com/t3chnaztea/night-trap-saturn/issues/2)).
 - MiSTer is untested.
 
 Playtesting on a real Saturn is the most valuable thing you can do for this port. A phone photo of the screen helps a lot. [How to send a playtest](CONTRIBUTING.md).

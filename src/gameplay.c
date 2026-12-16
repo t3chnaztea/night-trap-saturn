@@ -500,6 +500,24 @@ static bool remount(void)
            disc_mount() && load_game();
 }
 
+/* Read the head of the next capture clip for the room on screen, so a
+ * trap cut on a real drive plays without a seek. */
+static void prefetch_trap(unsigned now)
+{
+    const game_scene_t *best=NULL;
+    unsigned at=~0u;
+    if (!game.forced_room)
+        for (unsigned i=0; i<num_traps; ++i) {
+            const trap_t *t=&traps[i];
+            if (t->room!=game.room || game.results[i]>1 || t->cut<=now || t->cut>=at || !available(t))
+                continue;
+            const game_scene_t *s=segment(t->room,t->branch,t->cut);
+            if (s && !s->still) {best=s; at=t->cut;}
+        }
+    if (best) movie_prefetch(best->file,best->first,best->start,at,now);
+    else movie_prefetch(NULL,0,0,0,now);
+}
+
 static void playing(unsigned now,uint16_t keys)
 {
     if (keys&PERIPHERAL_DIGITAL_START) {
@@ -545,6 +563,7 @@ static void playing(unsigned now,uint16_t keys)
     const game_scene_t *s=segment(game.room,game.branches[game.room],now);
     if (!s) s=game_base_scene(game.room,now);
     display_scene(s,now);
+    prefetch_trap(now);
 }
 
 /* RE-1 clock zero is the first briefing picture. The driveway and

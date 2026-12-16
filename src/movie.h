@@ -8,6 +8,7 @@ void movie_prompt(bool swap);
 bool movie_enter(const disc_file_t *file, unsigned first, unsigned start,
                  unsigned stop, bool still, unsigned now);
 bool movie_service(unsigned now);
+void movie_prefetch(const disc_file_t *file, unsigned first, unsigned start, unsigned at, unsigned now);
 #ifdef NIGHT_TRAP_GAME
 bool movie_finished(void);
 bool movie_enter_linear(const disc_file_t *file, unsigned first, unsigned start, unsigned stop);

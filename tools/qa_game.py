@@ -453,6 +453,7 @@ def run_route(session,spans,moves,profile,receipt):
         # credit. This also proves the non-scoring rescues and ending choices.
         proof=clip_proofs(spans,trap["filename"],38)
         wait_tick(session,cut,receipt)
+        cut_field=session.field
         for _ in range(95):
             session.step(flags=1)
             if (session.digest in proof and session.state and session.state.room==room and
@@ -467,7 +468,8 @@ def run_route(session,spans,moves,profile,receipt):
         session.photo("08-capture")
         if color!=5: session.photo("09-access-code")
         evidence.append({"move":"trap","room":room,"press_tick":pressed,"open_tick":trap["open_tick"],
-                         "cut_tick":cut,"branch":trap["filename"],"scanout_sha256":session.digest,"caught":score})
+                         "cut_tick":cut,"branch":trap["filename"],"scanout_sha256":session.digest,"caught":score,
+                         "capture_delay_fields":session.field-cut_field})
         if profile=="smoke" and len(evidence)==3:
             # Use the real C/B controls after the successful route. The wrong
             # code must display the original DENIED tiles and leave score intact.
@@ -638,7 +640,9 @@ def sound_route(s,spans,moves,receipt):
 def execute(cues,profile,folder,receipt,screenshots=False):
     core_dir=ROOT/".deps/beetle-saturn"
     header=core_dir/"libretro-common/include/libretro.h"
-    core=core_dir/"mednafen_saturn_libretro.dylib"
+    # NIGHT_TRAP_CORE selects a test core, such as the slow-seek build
+    # from tools/beetle-slow-seek.patch.
+    core=Path(os.environ.get("NIGHT_TRAP_CORE") or core_dir/"mednafen_saturn_libretro.dylib")
     source=ROOT/"tools/emulator_test.c"
     bios=ROOT/"assets/private/mpr-17933.bin"
     host=folder/"host"
