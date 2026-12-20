@@ -56,7 +56,7 @@ async def run(manifest, media, chrome):
                     await page.locator('#disc1').set_input_files(media[1].resolve())
                     await page.get_by_role('button', name='Build Saturn discs', exact=True).click()
                     await page.wait_for_function("!document.querySelector('button').disabled", timeout=90000)
-                    if 'Expected Night Trap (USA) (Disc 1)' not in await page.locator('#status').inner_text() or await links.count():
+                    if 'Night Trap (USA) (Disc 1)' not in await page.locator('#error').inner_text() or await links.count():
                         raise ValueError('The browser offered a download for the wrong original')
                     print(f'PASS: Chrome patcher reproduced both BIN/CUE pairs in {elapsed:.1f} seconds')
                     print('PASS: Chrome patcher rejected an incorrect original before download')
