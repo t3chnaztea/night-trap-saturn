@@ -7,13 +7,12 @@
   const PE = root.PatcherErrors || (typeof require === 'function' ? require('./patcher-errors.js') : null);
   const RAW = 2352;
   const HEAD = 65536;
-  // Catalog links append '#<code>', so this is the README page without an anchor.
   const README = 'https://github.com/t3chnaztea/night-trap-saturn';
   const BASE = {
     project: 'night-trap-saturn',
     version: '0.1.1',
     repo: 't3chnaztea/night-trap-saturn',
-    troubleshootingUrl: README,
+    troubleshootingUrl: README + '#troubleshooting',
     redump: null,
     headerIds: [],
     extensions: ['cue', 'bin'],
@@ -41,13 +40,16 @@
   const fail = (code, title, detail, next) => ({ code, title, detail, next, help: help(code) });
 
   let discs = DISCS.map((d) => Object.assign({}, d));
-  let outputs = [];
+  // Any version's output carries this Saturn product ID (tools/set_disc_id.py).
+  const SATURN_OUTPUT = { label: 'Saturn disc (header HB-NTRAP)', headerId: 'HB-NTRAP' };
+  let outputs = [SATURN_OUTPUT];
 
   // spec: release.json. pins: optional test override of DISCS.
   function configure(spec, pins) {
     if (pins) discs = pins.map((d) => Object.assign({}, d));
     if (spec && spec.inputs) spec.inputs.forEach((h, i) => { if (discs[i]) discs[i].sha256 = h; });
     if (spec && spec.outputs) outputs = spec.outputs.map((o, i) => ({ label: `Saturn Disc ${i + 1} image`, bytes: o.sectors * RAW, sha256: o.sha256 }));
+    outputs.push(SATURN_OUTPUT);
     PE.configure(BASE);
   }
 
@@ -79,11 +81,6 @@
   function swap(found, slot) {
     return fail('DISC_SWAPPED', `That's Disc ${found}, in the Disc ${slot} slot.`,
       `The Disc ${slot} slot needs ${release(slot)}.`, 'Pick each disc\'s folder under its own slot.');
-  }
-
-  function alreadyPatched(product) {
-    return fail('ALREADY_PATCHED', 'This is already patched.', `It's a Night Trap Saturn disc from this patcher (header ${product}).`,
-      'Use it directly. To build again, pick the original Sega CD 32X disc folders.');
   }
 
   // A folder with no usable CUE: name what is there instead.
@@ -171,7 +168,7 @@
     const e = PE.check({ name: file.name, head: b, headerId: '' });
     if (e) throw e;
     const h = detect(b);
-    if (h.kind === 'saturn' && h.product === 'HB-NTRAP') throw alreadyPatched(h.product);
+    if (h.kind === 'saturn' && h.product === 'HB-NTRAP') throw PE.check({ name: file.name, head: b, headerId: 'HB-NTRAP' });
     const bySize = KNOWN.find((k) => k.bytes && k.bytes === size && !discs.some((x) => x.bytes === size));
     const hid = h.headerId || (bySize && bySize.headerId);
     if (hid) {
@@ -181,7 +178,7 @@
     const swapped = discs.findIndex((x, i) => i !== n - 1 && x.bytes && x.bytes === size && x.bytes !== d.bytes);
     if (swapped >= 0) throw swap(swapped + 1, n);
     if (d.bytes) {
-      const s2 = PE.check({ name: file.name, size, head: b, headerId: '' });
+      const s2 = PE.check({ name: file.name, size, head: b, headerId: '', label: `Track 1 on Disc ${n}` });
       if (s2) throw s2;
     }
     if (!d.bytes && size < d.min) {
@@ -217,16 +214,8 @@
     return picked.data;
   }
 
-  // Load-time environment check: catalog checks plus DecompressionStream, which the worker needs.
-  function environment(env) {
-    const g = env || root;
-    const e = PE.browserCheck(g);
-    if (e && !e.warning) return e;
-    if (typeof g.DecompressionStream === 'undefined') {
-      return fail('BROWSER_UNSUPPORTED', 'This browser can\'t run the patcher.', 'Missing: DecompressionStream.', 'Use desktop Chrome or Firefox.');
-    }
-    return e;
-  }
+  // Load-time environment check. The worker also needs DecompressionStream.
+  function environment(env) { return PE.browserCheck(env || root, [['DecompressionStream', 'DecompressionStream']]); }
 
   const api = { configure, precheck, verify, environment, detect, release, DISCS, RAW };
   root.NightTrapInputs = api;

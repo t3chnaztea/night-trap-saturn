@@ -116,7 +116,7 @@ async function expect(name, promise, code, words) {
 
   // Size, checksum and release.
   const real2 = disc(segacd, 515278512);
-  await expect('Too small (real pins)', run(disc(segacd, 1000 * RAW), real2, { real: true }), 'TOO_SMALL', ['617,061,312', 'redump.org/disc/17550', 'bc82cbb533b7fe941e0ec86c0a7a479417469b47', 'CRC32 fc9d7f2e']);
+  await expect('Too small (real pins)', run(disc(segacd, 1000 * RAW), real2, { real: true }), 'TOO_SMALL', ['Track 1 on Disc 1 is smaller', '617,061,312', 'redump.org/disc/17550', 'bc82cbb533b7fe941e0ec86c0a7a479417469b47', 'CRC32 fc9d7f2e']);
   await expect('Too large (real pins)', run(disc(segacd, 617061312 + RAW), real2, { real: true }), 'TOO_LARGE', ['617,061,312', 'redump.org/disc/17550']);
   await expect('Europe Mega-CD 32X disc 1', run(disc(segacd, 617058960), real2, { real: true }), 'WRONG_REGION', ['Europe Mega-CD 32X', 'redump.org/disc/17550']);
   await expect('Disc 2 in the Disc 1 slot (by size)', run(disc(segacd, 515278512), real2, { real: true }), 'DISC_SWAPPED', ['Disc 2', 'Night Trap (USA) (Disc 1)']);
