@@ -114,6 +114,36 @@ All of this is RC1 in Beetle Saturn. My route follows [Christopher Hopkins's Nig
 
 Playtesting on a real Saturn is the most valuable thing you can do for this port. A phone photo of the screen helps a lot. [How to send a playtest](CONTRIBUTING.md).
 
+## Troubleshooting
+
+The patcher checks each disc folder before it builds anything. It needs both discs of Night Trap (USA) (Sega CD 32X) (RE-1), as BIN/CUE, one folder per disc. Every error links to its row here.
+
+| Error | Fix |
+|---|---|
+| <a id="archive"></a>That's a ZIP/7z/RAR archive | Extract it, then pick the folder with the CUE and BIN files. |
+| <a id="compressed-image"></a>That's a CHD or ECM | Convert back to BIN/CUE first. CHD: `chdman extractcd -i game.chd -o game.cue -ob game.bin`. ECM: `unecm`. |
+| <a id="cooked-image"></a>That's an ISO or a 2048-byte data track | The patcher needs raw 2352-byte BIN/CUE. An ISO can't be turned back. Use your own clean BIN/CUE dump. |
+| <a id="sheet-only"></a>The CUE lists a BIN that isn't there | Put every BIN next to the CUE, with the names the CUE uses. |
+| <a id="missing-cue"></a>BIN files but no CUE | Put the CUE from your dump in the same folder. |
+| <a id="no-disc-image"></a>No disc image in the folder | Pick the folder that holds that disc's CUE and BIN files. |
+| <a id="wrong-folder"></a>More than one CUE in the folder | One disc per folder. Pick Disc 1's folder under Disc 1 and Disc 2's under Disc 2. |
+| <a id="bad-cue"></a>The CUE doesn't read right | Use the CUE that came with your dump, unedited. Track 1 has to be MODE1/2352. |
+| <a id="empty-file"></a>The file is empty | The copy didn't finish. Copy it again. |
+| <a id="wrong-file"></a>That's a web page or PDF | That's a saved page, not the game. Use your own clean dump. |
+| <a id="too-small"></a>Track 1 is smaller than the clean dump | It's trimmed or incomplete. Use a full dump. |
+| <a id="too-large"></a>Track 1 is bigger than the clean dump | Different release or extra data. Check it against the checksum. |
+| <a id="checksum-mismatch"></a>Wrong checksum | Bad dump, modified file or another release. Night Trap also came out on plain Sega CD, 3DO, PC and Mac. Only the US 32X RE-1 discs work. |
+| <a id="wrong-region"></a>That's a 3DO, Saturn or non-Sega CD disc | Wrong release. The message says what it found. |
+| <a id="disc-swapped"></a>That's Disc 2 in the Disc 1 slot | Swap the folders. |
+| <a id="already-patched"></a>Already patched | It's a Saturn disc this patcher built. Use it directly. |
+| <a id="out-of-memory"></a>Ran out of memory | Close other tabs. Use desktop Chrome or Firefox. |
+| <a id="mobile-browser"></a>Phone or tablet | Use a computer. |
+| <a id="browser-unsupported"></a>Browser can't run the patcher | Use desktop Chrome or Firefox. |
+| <a id="file-unreadable"></a>Lost access to the file | Copy the folders to a local drive, reload, pick them again. |
+| <a id="unexpected"></a>Something went wrong | Copy the diagnostic line and [open an issue](https://github.com/t3chnaztea/night-trap-saturn/issues/new) with it. |
+
+To check every error case without game data: `node tools/test_patcher_errors.js`.
+
 ## License
 
 My port code is [MIT licensed](LICENSE). Night Trap and its footage belong to their owners. [Third-party notices](THIRD-PARTY.md).
