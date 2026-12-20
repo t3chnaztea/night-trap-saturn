@@ -1,4 +1,6 @@
 'use strict';
+if (typeof importScripts === 'function') importScripts('patcher-errors.js', 'inputs.js');
+const PE = self.PatcherErrors, Inputs = self.NightTrapInputs;
 const RAW = 2352;
 const crc = new Uint32Array(256), forward = new Uint8Array(256), inverse = new Uint8Array(256);
 for (let n = 0; n < 256; n++) {
@@ -51,39 +53,6 @@ async function hash(data) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
-function ticks(value) {
-  const m = /^(\d+):([0-5]\d):(\d\d)$/.exec(value);
-  if (!m || Number(m[3]) >= 75) throw Error('Invalid CUE index.');
-  return (Number(m[1]) * 60 + Number(m[2])) * 75 + Number(m[3]);
-}
-async function input(files, expected, number) {
-  const cues = files.filter(f => /\.cue$/i.test(f.name));
-  if (cues.length !== 1) throw Error('Select one CUE sheet in the Disc ' + number + ' folder.');
-  const tracks = [];
-  let current;
-  for (const line of (await cues[0].text()).split(/\r?\n/)) {
-    let m;
-    if ((m = /^\s*FILE\s+(?:"([^"]+)"|(\S+))\s+BINARY\s*$/i.exec(line))) {
-      const name = m[1] || m[2];
-      const siblings = files.filter(f => f.name === name && f.webkitRelativePath.slice(0,-f.name.length) === cues[0].webkitRelativePath.slice(0,-cues[0].name.length));
-      if (siblings.length !== 1) throw Error('Missing track file ' + name);
-      current = siblings[0];
-    } else if ((m = /^\s*TRACK\s+(\d+)\s+(\S+)\s*$/i.exec(line))) {
-      if (!current || Number(m[1]) !== tracks.length + 1) throw Error('Invalid CUE track order.');
-      tracks.push({file:current, mode:m[2].toUpperCase(), indexes:{}});
-    } else if ((m = /^\s*INDEX\s+(\d+)\s+(\S+)\s*$/i.exec(line))) {
-      if (!tracks.length) throw Error('Unexpected CUE index.');
-      tracks.at(-1).indexes[Number(m[1])] = ticks(m[2]);
-    }
-  }
-  const first = tracks[0], next = tracks[1];
-  if (!first || first.mode !== 'MODE1/2352' || !Number.isInteger(first.indexes[1])) throw Error('Expected a MODE1/2352 data track.');
-  const start = first.indexes[1] * RAW;
-  const end = next && next.file === first.file ? (next.indexes[0] ?? next.indexes[1]) * RAW : first.file.size;
-  const data = first.file.slice(start, end);
-  if (await hash(await data.arrayBuffer()) !== expected) throw Error('Expected Night Trap (USA) (Disc ' + number + ') (Sega CD 32X) (RE-1).');
-  return data;
-}
 async function build(spec, sources, number) {
   const output = new Uint8Array(spec.sectors * RAW);
   let pos = 0;
@@ -109,18 +78,25 @@ async function build(spec, sources, number) {
   return new Blob([output]);
 }
 self.onmessage = async ({data}) => {
+  const ctx = {};
   try {
     const response = await fetch('release.json');
     if (!response.ok) throw Error('Cannot read the release manifest.');
     const spec = await response.json();
     if (spec.version !== 1) throw Error('Unsupported patch format.');
+    Inputs.configure(spec);
+    const picked = [];
+    for (let i = 0; i < 2; i++) picked.push(await Inputs.precheck(data[i], i+1));
     const sources = [];
-    for (let i = 0; i < 2; i++) {
-      self.postMessage({status:'Checking original Disc ' + (i+1)});
-      sources.push(await input(data[i], spec.inputs[i], i+1));
+    for (const disc of picked) {
+      self.postMessage({status:'Checking original Disc ' + disc.number});
+      ctx.size = disc.size;
+      sources.push(await Inputs.verify(disc));
+      if (disc.sha256 !== spec.inputs[disc.number-1]) throw Error('Disc ' + disc.number + ' passed the input check but not the manifest.');
     }
+    delete ctx.size;
     const discs = [];
     for (const [i, disc] of spec.outputs.entries()) discs.push({bin:await build(disc, sources, i+1), cue:new Blob([spec.cue])});
     self.postMessage({discs});
-  } catch (error) { self.postMessage({error:error.message}); }
+  } catch (error) { self.postMessage({error:PE.fromException(error, ctx)}); }
 };

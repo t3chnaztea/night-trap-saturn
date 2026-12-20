@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Night Trap for Sega Saturn</title><link rel="stylesheet" href="style.css"></head>
-<body><main><h1>Night Trap for Sega Saturn</h1>
-<p>Select the folder for each US Sega CD 32X RE-1 disc. Each folder needs its CUE sheet and BIN tracks. Your files stay in this browser.</p>
+<body><main><h1>Night Trap for Sega Saturn</h1><div id="notice" hidden></div>
+<p>Select the folder for each US Sega CD 32X RE-1 disc. Each folder needs its CUE sheet and BIN tracks. Your files stay in this browser. <a href="https://github.com/t3chnaztea/night-trap-saturn#troubleshooting">Errors and fixes</a></p>
 <form><label>Disc 1 folder<input type="file" id="disc1" webkitdirectory multiple required></label>
 <label>Disc 2 folder<input type="file" id="disc2" webkitdirectory multiple required></label>
-<button>Build Saturn discs</button></form><p id="status" role="status"></p><section id="downloads"></section></main>
-<script src="app.js"></script></body></html>
+<button>Build Saturn discs</button></form><p id="status" role="status"></p><div id="error" hidden></div><section id="downloads"></section></main>
+<script src="patcher-errors.js"></script><script src="inputs.js"></script><script src="app.js"></script></body></html>
