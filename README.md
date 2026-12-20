@@ -116,7 +116,7 @@ Playtesting on a real Saturn is the most valuable thing you can do for this port
 
 ## Troubleshooting
 
-The patcher checks each disc folder before it builds anything. It needs both discs of Night Trap (USA) (Sega CD 32X) (RE-1), as BIN/CUE, one folder per disc. Every error links to its row here.
+The patcher checks each disc folder before it builds anything. It needs both discs of Night Trap (USA) (Sega CD 32X) (RE-1), as BIN/CUE, one folder per disc. Track 1 of each disc has to match Redump: [Disc 1](http://redump.org/disc/17550/) is 617,061,312 bytes, SHA-1 `bc82cbb533b7fe941e0ec86c0a7a479417469b47`. [Disc 2](http://redump.org/disc/17551/) is 515,278,512 bytes, SHA-1 `1414ef85a01c605eec5d53b4d82f281540b3fc64`. Every error links to its row here.
 
 | Error | Fix |
 |---|---|
@@ -133,8 +133,8 @@ The patcher checks each disc folder before it builds anything. It needs both dis
 | <a id="too-small"></a>Track 1 is smaller than the clean dump | It's trimmed or incomplete. Use a full dump. |
 | <a id="too-large"></a>Track 1 is bigger than the clean dump | Different release or extra data. Check it against the checksum. |
 | <a id="checksum-mismatch"></a>Wrong checksum | Bad dump, modified file or another release. Night Trap also came out on plain Sega CD, 3DO, PC and Mac. Only the US 32X RE-1 discs work. |
-| <a id="wrong-region"></a>That's a 3DO, Saturn or non-Sega CD disc | Wrong release. The message says what it found. |
-| <a id="disc-swapped"></a>That's Disc 2 in the Disc 1 slot | Swap the folders. |
+| <a id="wrong-region"></a>That's the Europe Mega-CD 32X release, a 3DO, Saturn or non-Sega CD disc | Wrong release. Only the US discs work. |
+| <a id="disc-swapped"></a>Disc 1 and Disc 2 are in the wrong slots | Swap the folders. |
 | <a id="already-patched"></a>Already patched | It's a Saturn disc this patcher built. Use it directly. |
 | <a id="out-of-memory"></a>Ran out of memory | Close other tabs. Use desktop Chrome or Firefox. |
 | <a id="mobile-browser"></a>Phone or tablet | Use a computer. |

@@ -19,16 +19,20 @@
     extensions: ['cue', 'bin'],
   };
   // Track 1 of each US Sega CD 32X RE-1 disc. sha256 matches release.json "inputs".
-  // bytes: exact Track 01 size, filled in once verified. min: the manifest reads up to here.
+  // bytes and hashes: the Redump Track 01 file, verified 2026-12-20. min: the manifest reads up to here.
   const DISCS = [
-    { label: 'Disc 1, track 1', sha256: '8021d25083ed8e4f14a996737506fa549905beab1ffabcfcdf91a5bfa339155a', bytes: null, min: 262205 * RAW },
-    { label: 'Disc 2, track 1', sha256: '567d4608cd16034ed78b9fe4014d8e2ddb69f934bdb90810acb8332c9f2e1e77', bytes: null, min: 202425 * RAW },
+    { label: 'Disc 1, track 1', bytes: 617061312, crc32: 'fc9d7f2e', md5: '412940bd49538562edebdadbe0db17e4', sha1: 'bc82cbb533b7fe941e0ec86c0a7a479417469b47',
+      sha256: '8021d25083ed8e4f14a996737506fa549905beab1ffabcfcdf91a5bfa339155a', min: 262205 * RAW, redump: 'http://redump.org/disc/17550/' },
+    { label: 'Disc 2, track 1', bytes: 515278512, crc32: 'df9ec980', md5: '0d52841be7e1d594157e9d9afb37d2d7', sha1: '1414ef85a01c605eec5d53b4d82f281540b3fc64',
+      sha256: '567d4608cd16034ed78b9fe4014d8e2ddb69f934bdb90810acb8332c9f2e1e77', min: 202425 * RAW, redump: 'http://redump.org/disc/17551/' },
   ];
   // Other discs people pick, by header. Keys are the headerId values detect() returns.
   const KNOWN = [
     { label: 'a 3DO disc', headerId: '3DO' },
     { label: 'a Sega Saturn disc', headerId: 'SATURN' },
     { label: 'not a Sega CD disc', headerId: 'NOT-SEGA-CD' },
+    // Matched by size in precheck(); the catalog matches known entries by hash or header ID only.
+    { label: 'the Europe Mega-CD 32X release', bytes: 617058960, headerId: 'SIZE-617058960' },
   ];
   const OTHER_RELEASES = 'Night Trap also came out on plain Sega CD, 3DO, PC and Mac. Only the two US Sega CD 32X RE-1 discs work.';
 
@@ -50,8 +54,9 @@
   // Point the catalog at one disc so its messages quote that disc's pins.
   function forDisc(n) {
     const d = discs[n - 1];
-    const accepted = d.bytes ? [{ label: d.label, bytes: d.bytes, sha256: d.sha256 }] : [];
-    PE.configure(Object.assign({}, BASE, { release: release(n), accepted, patched: outputs, known: KNOWN }));
+    const accepted = d.bytes ? [{ label: d.label, bytes: d.bytes, sha1: d.sha1, md5: d.md5, crc32: d.crc32, sha256: d.sha256 }] : [];
+    const redump = d.redump ? { url: d.redump, title: release(n) } : null;
+    PE.configure(Object.assign({}, BASE, { release: release(n), redump, accepted, patched: outputs, known: KNOWN }));
     return d;
   }
 
@@ -69,6 +74,11 @@
     const pvd = base ? 16 * RAW + 17 : 16 * 2048 + 1;
     if (ascii(b, pvd, 5) === 'CD001') return { kind: 'other-cd', headerId: 'NOT-SEGA-CD' };
     return { kind: 'unknown' };
+  }
+
+  function swap(found, slot) {
+    return fail('DISC_SWAPPED', `That's Disc ${found}, in the Disc ${slot} slot.`,
+      `The Disc ${slot} slot needs ${release(slot)}.`, 'Pick each disc\'s folder under its own slot.');
   }
 
   function alreadyPatched(product) {
@@ -157,13 +167,22 @@
     const size = Math.max(0, end - start);
     const b = await head(data);
 
-    const e = PE.check({ name: file.name, size: d.bytes ? size : undefined, head: b, headerId: '' });
+    // Format first, then header, then size, so a Saturn disc isn't reported as too small.
+    const e = PE.check({ name: file.name, head: b, headerId: '' });
     if (e) throw e;
     const h = detect(b);
     if (h.kind === 'saturn' && h.product === 'HB-NTRAP') throw alreadyPatched(h.product);
-    if (h.headerId) {
-      const w = PE.check({ name: file.name, head: b, headerId: h.headerId });
+    const bySize = KNOWN.find((k) => k.bytes && k.bytes === size && !discs.some((x) => x.bytes === size));
+    const hid = h.headerId || (bySize && bySize.headerId);
+    if (hid) {
+      const w = PE.check({ name: file.name, head: b, headerId: hid });
       if (w) { w.detail += ' ' + OTHER_RELEASES; throw w; }
+    }
+    const swapped = discs.findIndex((x, i) => i !== n - 1 && x.bytes && x.bytes === size && x.bytes !== d.bytes);
+    if (swapped >= 0) throw swap(swapped + 1, n);
+    if (d.bytes) {
+      const s2 = PE.check({ name: file.name, size, head: b, headerId: '' });
+      if (s2) throw s2;
     }
     if (!d.bytes && size < d.min) {
       throw fail('TOO_SMALL', `Track 1 on Disc ${n} is smaller than the clean dump.`,
@@ -172,24 +191,24 @@
     return { data, size, head: b, number: n };
   }
 
-  async function sha256(buf) {
-    const bytes = new Uint8Array(await root.crypto.subtle.digest('SHA-256', buf));
+  async function digestHex(alg, buf) {
+    const bytes = new Uint8Array(await root.crypto.subtle.digest(alg, buf));
     return Array.from(bytes, (x) => x.toString(16).padStart(2, '0')).join('');
   }
 
   // Hash track 1 and match it. Returns the track Blob or throws.
   async function verify(picked) {
     const n = picked.number;
-    const digest = await sha256(await picked.data.arrayBuffer());
+    const buf = await picked.data.arrayBuffer();
+    const digest = await digestHex('SHA-256', buf);
     picked.sha256 = digest;
     const otherIndex = discs.findIndex((x, i) => i !== n - 1 && x.sha256 === digest);
-    if (otherIndex >= 0) {
-      throw fail('DISC_SWAPPED', `That's Disc ${otherIndex + 1}, in the Disc ${n} slot.`,
-        `The Disc ${n} slot needs ${release(n)}.`, 'Pick each disc\'s folder under its own slot.');
-    }
+    if (otherIndex >= 0) throw swap(otherIndex + 1, n);
     if (digest === discs[n - 1].sha256) return picked.data;
     forDisc(n);
-    const e = PE.check({ name: 'track1.bin', size: picked.size, head: picked.head, sha256: digest, headerId: '' });
+    // The pins quote SHA-1, so a mismatch quotes the user's SHA-1 too.
+    const sha1 = discs[n - 1].sha1 ? await digestHex('SHA-1', buf) : undefined;
+    const e = PE.check({ name: 'track1.bin', size: picked.size, head: picked.head, sha256: digest, sha1, headerId: '' });
     if (e) { if (e.code === 'CHECKSUM_MISMATCH') e.detail += ' ' + OTHER_RELEASES; throw e; }
     if (digest !== discs[n - 1].sha256) {
       throw fail('CHECKSUM_MISMATCH', 'Wrong checksum.', `Track 1 on Disc ${n} is SHA-256 ${digest}. ${release(n)} track 1 is SHA-256 ${discs[n - 1].sha256}. That usually means a bad dump, a modified file or a different release. ${OTHER_RELEASES}`,

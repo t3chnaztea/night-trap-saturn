@@ -86,7 +86,6 @@ async function expect(name, promise, code, words) {
   const text = [e.title, e.detail, e.next, e.diagnostic || ''].join(' ');
   for (const w of words || []) assert.ok(text.includes(w), `${name}: missing "${w}" in: ${text}`);
   assert.ok(!/[\u2013\u2014]/.test(text), `${name}: en or em dash`);
-  assert.ok(!/Redump/.test(text), `${name}: says Redump before the pins are verified`);
   assert.ok(e.help && e.help.startsWith('https://github.com/t3chnaztea/night-trap-saturn#'), `${name}: help link`);
   const anchor = e.help.split('#')[1];
   assert.ok(README.includes(`<a id="${anchor}"></a>`), `${name}: README has no #${anchor} row`);
@@ -116,11 +115,19 @@ async function expect(name, promise, code, words) {
   await expect('Empty BIN', run(disc([], 0)), 'EMPTY_FILE', ['0 bytes']);
 
   // Size, checksum and release.
-  await expect('Too small (real pins)', run(disc(segacd, 1000 * RAW), good2, { real: true }), 'TOO_SMALL', ['616,706,160', 'Disc 1']);
+  const real2 = disc(segacd, 515278512);
+  await expect('Too small (real pins)', run(disc(segacd, 1000 * RAW), real2, { real: true }), 'TOO_SMALL', ['617,061,312', 'redump.org/disc/17550', 'bc82cbb533b7fe941e0ec86c0a7a479417469b47', 'CRC32 fc9d7f2e']);
+  await expect('Too large (real pins)', run(disc(segacd, 617061312 + RAW), real2, { real: true }), 'TOO_LARGE', ['617,061,312', 'redump.org/disc/17550']);
+  await expect('Europe Mega-CD 32X disc 1', run(disc(segacd, 617058960), real2, { real: true }), 'WRONG_REGION', ['Europe Mega-CD 32X', 'redump.org/disc/17550']);
+  await expect('Disc 2 in the Disc 1 slot (by size)', run(disc(segacd, 515278512), real2, { real: true }), 'DISC_SWAPPED', ['Disc 2', 'Night Trap (USA) (Disc 1)']);
+  await expect('Disc 1 in the Disc 2 slot (by size)', run(disc(segacd, 617061312), disc(segacd, 617061312), { real: true }), 'DISC_SWAPPED', ['Disc 1', 'Night Trap (USA) (Disc 2)']);
+  await expect('Saturn output is not too small', run(disc(raw([...bytes('SEGA SEGASATURN '), ...Array(16).fill(0x20), ...bytes('HB-NTRAP  ')]), 234380 * RAW), real2, { real: true }), 'ALREADY_PATCHED', ['HB-NTRAP']);
   await expect('Too small (exact pin)', run(disc(segacd, 39 * RAW)), 'TOO_SMALL', ['94,080 bytes', 'Disc 1']);
   await expect('Too large (exact pin)', run(disc(segacd, 41 * RAW)), 'TOO_LARGE', ['96,432 bytes']);
   const mismatch = await expect('Right size, wrong checksum', run(disc(segacd, 40 * RAW)), 'CHECKSUM_MISMATCH', ['SHA-256', 'Sega CD 32X RE-1']);
   assert.ok(mismatch.detail.includes('3DO'), 'checksum mismatch names the other releases');
+  const sha1Pins = [Object.assign({}, PINS[0], { sha1: 'c'.repeat(40), redump: 'http://redump.org/disc/17550/' }), PINS[1]];
+  await expect('Wrong checksum quotes SHA-1 both ways', run(disc(segacd, 40 * RAW), good2, { pins: sha1Pins }), 'CHECKSUM_MISMATCH', ['Yours is SHA-1', 'SHA-1 ' + 'c'.repeat(40), 'redump.org/disc/17550']);
   await expect('3DO disc', run(disc(raw([1, ...bytes('ZZZZZ'), 1]), 40 * RAW)), 'WRONG_REGION', ['3DO']);
   const pvd = new Array(16 * RAW + 22).fill(0); SYNC.forEach((v, i) => { pvd[i] = v; }); bytes('\x01CD001').forEach((v, i) => { pvd[16 * RAW + 16 + i] = v; });
   await expect('PC CD', run(disc(pvd, 40 * RAW)), 'WRONG_REGION', ['not a Sega CD disc']);
@@ -169,6 +176,5 @@ async function expect(name, promise, code, words) {
 
   // The served page loads the catalog and it stays byte-identical to the vendored test's subject.
   assert.ok(/patcher-errors\.js.*inputs\.js.*app\.js/s.test(html), 'script order');
-  assert.ok(!/Redump/.test(fs.readFileSync(path.join(DOCS, 'inputs.js'), 'utf8') + fs.readFileSync(path.join(DOCS, 'app.js'), 'utf8')), 'no Redump wording');
   console.log(`\n${passed} passed, 0 failed (plus the catalog self-test)`);
 })().catch((e) => { console.error('FAIL:', e.message); process.exit(1); });
